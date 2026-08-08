@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html, body {
+  background-color: #05070a;
+  color: #e6ffe6;
+}
+
+body {
+  font-family: 'Inter', sans-serif;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(0, 229, 255, 0.06), transparent 40%),
+    radial-gradient(circle at 80% 0%, rgba(169, 112, 255, 0.06), transparent 40%),
+    linear-gradient(rgba(57,255,20,0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(57,255,20,0.05) 1px, transparent 1px);
+  background-size: auto, auto, 36px 36px, 36px 36px;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #0b0f0e; }
+::-webkit-scrollbar-thumb { background: #1f3d33; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #39ff14; }
+
+.glass {
+  background: rgba(15, 22, 19, 0.55);
+  border: 1px solid rgba(57, 255, 20, 0.15);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-cyan {
+  background: rgba(15, 22, 19, 0.55);
+  border: 1px solid rgba(0, 229, 255, 0.18);
+  backdrop-filter: blur(14px);
+}
+
+.text-glow {
+  text-shadow: 0 0 8px currentColor;
+}
+
+.terminal-caret::after {
+  content: "_";
+  animation: caret-blink 1s step-end infinite;
+  color: #39ff14;
+}
+
+@keyframes caret-blink {
+  50% { opacity: 0; }
+}
+
+.scanline-overlay {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0,0,0,0) 0px,
+    rgba(0,0,0,0) 2px,
+    rgba(0,255,100,0.015) 3px,
+    rgba(0,0,0,0) 4px
+  );
+  z-index: 999;
+}

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GhostScan Report — {{ project.name }}</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; background: #0b0f0e; color: #e6ffe6; margin: 0; padding: 40px; }
+  h1 { color: #39ff14; border-bottom: 2px solid #39ff14; padding-bottom: 8px; }
+  h2 { color: #00e5ff; margin-top: 32px; }
+  .meta { color: #9aa; font-size: 13px; margin-bottom: 24px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { border: 1px solid #244; padding: 8px 10px; text-align: left; font-size: 13px; }
+  th { background: #10201a; color: #39ff14; }
+  tr:nth-child(even) { background: #0f1613; }
+  .summary-grid { display: flex; gap: 16px; flex-wrap: wrap; margin: 16px 0; }
+  .summary-card { background: #10201a; border: 1px solid #1f3d33; border-radius: 8px; padding: 16px 24px; min-width: 140px; }
+  .summary-card .num { font-size: 28px; color: #39ff14; font-weight: bold; }
+  .summary-card .label { font-size: 12px; color: #9aa; text-transform: uppercase; letter-spacing: 1px; }
+  .exec-summary { background: #10201a; border-left: 3px solid #a970ff; padding: 16px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <h1>GhostScan Reconnaissance Report</h1>
+  <div class="meta">
+    Project: <strong>{{ project.name }}</strong> &nbsp;|&nbsp;
+    Generated: {{ generated_at.strftime('%Y-%m-%d %H:%M UTC') }} &nbsp;|&nbsp;
+    Status: {{ project.status.value }}
+  </div>
+
+  <h2>Executive Summary</h2>
+  <div class="exec-summary">
+    <p>
+      This report summarizes reconnaissance findings for the "{{ project.name }}" engagement,
+      conducted under confirmed authorization. It covers {{ summary.total_domains }} domain(s),
+      {{ summary.total_hosts }} host(s), {{ summary.total_technologies }} identified technolog{{ 'y' if summary.total_technologies == 1 else 'ies' }},
+      and {{ summary.total_assets }} tracked asset(s) across {{ summary.total_scans }} scan job(s).
+    </p>
+    {% if project.description %}<p>{{ project.description }}</p>{% endif %}
+  </div>
+
+  <h2>Summary</h2>
+  <div class="summary-grid">
+    <div class="summary-card"><div class="num">{{ summary.total_domains }}</div><div class="label">Domains</div></div>
+    <div class="summary-card"><div class="num">{{ summary.total_hosts }}</div><div class="label">Hosts</div></div>
+    <div class="summary-card"><div class="num">{{ summary.total_technologies }}</div><div class="label">Technologies</div></div>
+    <div class="summary-card"><div class="num">{{ summary.total_assets }}</div><div class="label">Assets</div></div>
+  </div>
+
+  <h2>Asset Inventory — Domains</h2>
+  <table>
+    <tr><th>Domain</th><th>Root?</th><th>DNS Records</th><th>SSL Issuer</th></tr>
+    {% for d in domains %}
+    <tr>
+      <td>{{ d.name }}</td>
+      <td>{{ 'Yes' if d.is_root else 'No' }}</td>
+      <td>{{ (d.dns_records or {}).get('A', []) | join(', ') }}</td>
+      <td>{{ ((d.ssl_certificate or {}).get('issuer')) or '—' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <h2>Asset Inventory — Hosts</h2>
+  <table>
+    <tr><th>IP Address</th><th>Hostname</th><th>Web Server</th><th>Risk</th></tr>
+    {% for h in hosts %}
+    <tr>
+      <td>{{ h.ip_address }}</td>
+      <td>{{ h.hostname or '—' }}</td>
+      <td>{{ h.web_server or '—' }}</td>
+      <td>{{ h.risk_level.value }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <h2>Technology Overview</h2>
+  <table>
+    <tr><th>Technology</th><th>Category</th><th>Version</th></tr>
+    {% for t in technologies %}
+    <tr><td>{{ t.name }}</td><td>{{ t.category or '—' }}</td><td>{{ t.version or '—' }}</td></tr>
+    {% endfor %}
+  </table>
+
+  <h2>Findings &amp; Recommendations</h2>
+  <p>
+    Review exposed services and technologies above for outdated versions or unnecessary
+    public exposure. Confirm certificate expiry dates are monitored, and that DNS records
+    reflect only intended infrastructure. This report is descriptive only — no exploitation
+    or intrusive testing was performed.
+  </p>
+</body>
+</html>
