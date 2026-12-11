@@ -40,6 +40,7 @@ def test_production_accepts_explicit_configuration():
     {"CORS_ORIGINS": ["http://app.example.test"]},
     {"CORS_ORIGINS": []},
     {"ALGORITHM": "none"},
+    {"PREVIEW_AUTH_HEADER": True},
     {"ENVIRONMENT": "prodution"},
 ])
 def test_invalid_production_settings_fail(overrides):

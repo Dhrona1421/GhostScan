@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 8  # 8 hours
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
     ALGORITHM: str = "HS256"
+    # Opt-in for trusted preview proxies that consume the standard Authorization header.
+    PREVIEW_AUTH_HEADER: bool = False
 
     # --- Database ---
     DATABASE_URL: str = (
@@ -56,6 +58,8 @@ class Settings(BaseSettings):
         if (len(self.SECRET_KEY) < 32 or len(set(self.SECRET_KEY)) < 12
                 or self.SECRET_KEY == "CHANGE_ME_IN_PRODUCTION"):
             errors.append("SECRET_KEY must be a strong, unique secret of at least 32 characters")
+        if self.PREVIEW_AUTH_HEADER:
+            errors.append("PREVIEW_AUTH_HEADER is not permitted in production")
         if self.ALGORITHM != "HS256":
             errors.append("ALGORITHM must be HS256")
         try:
