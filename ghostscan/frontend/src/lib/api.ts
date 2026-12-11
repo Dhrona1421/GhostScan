@@ -10,7 +10,9 @@ api.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
     const token = localStorage.getItem("ghostscan_access_token");
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+      const header = process.env.NEXT_PUBLIC_PREVIEW_AUTH_HEADER === "true"
+        ? "X-GhostScan-Authorization" : "Authorization";
+      config.headers[header] = `Bearer ${token}`;
     }
   }
   return config;

@@ -28,3 +28,15 @@ def test_login_wrong_password_rejected(client):
     )
     login = client.post("/api/v1/auth/login", json={"email": "user2@example.com", "password": "WrongPass"})
     assert login.status_code == 401
+
+
+def test_preview_header_requires_explicit_opt_in(client, monkeypatch):
+    from app.core.config import settings
+    client.post("/api/v1/auth/register", json={"email": "preview@example.com", "full_name": "Preview", "password": "SuperSecret1"})
+    token = client.post("/api/v1/auth/login", json={"email": "preview@example.com", "password": "SuperSecret1"}).json()["access_token"]
+    headers = {"X-GhostScan-Authorization": f"Bearer {token}"}
+    monkeypatch.setattr(settings, "PREVIEW_AUTH_HEADER", False)
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+    monkeypatch.setattr(settings, "PREVIEW_AUTH_HEADER", True)
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+    assert client.get("/api/v1/auth/me", headers={"X-GhostScan-Authorization": "Bearer invalid"}).status_code == 401
