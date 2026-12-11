@@ -2,6 +2,7 @@ import os
 
 # Tests must never connect to a deployment database.
 os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SECRET_KEY"] = "tests-only-signing-key-0fcd9a5e62b14f3c9a8d7b6e5a4c3d2e"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +15,15 @@ from app.core.database import Base, get_db
 from app.main import app
 
 TEST_DATABASE_URL = "sqlite:///:memory:"
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limit_storage():
+    from app.core.rate_limits import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture()

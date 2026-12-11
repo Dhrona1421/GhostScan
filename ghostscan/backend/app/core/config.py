@@ -22,8 +22,8 @@ class Settings(BaseSettings):
 
     # --- Security ---
     SECRET_KEY: str = "CHANGE_ME_IN_PRODUCTION"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 8  # 8 hours
-    REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # fixed maximum session lifetime
     ALGORITHM: str = "HS256"
     # Opt-in for trusted preview proxies that consume the standard Authorization header.
     PREVIEW_AUTH_HEADER: bool = False
@@ -43,6 +43,7 @@ class Settings(BaseSettings):
 
     # --- Rate limiting ---
     RATE_LIMIT_DEFAULT: str = "100/minute"
+    RATE_LIMIT_STORAGE_URI: str = "memory://"
 
     # --- File storage ---
     UPLOAD_DIR: str = "/app/uploads"

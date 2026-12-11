@@ -18,7 +18,8 @@ def production(**overrides):
     return Settings(_env_file=None, **config)
 
 
-def test_default_production_is_rejected():
+def test_default_production_is_rejected(monkeypatch):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
     with pytest.raises(ValidationError) as exc:
         Settings(_env_file=None, ENVIRONMENT="production")
     assert "SECRET_KEY" in str(exc.value)

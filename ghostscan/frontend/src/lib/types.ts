@@ -43,6 +43,17 @@ export interface Host {
   technologies: Technology[];
 }
 
+export interface Asset {
+  id: number;
+  project_id: number;
+  asset_type: "domain" | "subdomain" | "ip_address" | "url" | "service";
+  value: string;
+  tags: string[] | null;
+  notes: string | null;
+  risk_level: "info" | "low" | "medium" | "high" | "critical";
+  created_at: string;
+}
+
 export interface ScanJob {
   id: number;
   project_id: number;
@@ -58,17 +69,73 @@ export interface ScanJob {
   created_at: string;
 }
 
+export interface AssetGrowthPoint {
+  date: string;
+  records_added: number;
+  cumulative_records: number;
+}
+
+export interface AssetCategoryCount {
+  category: string;
+  count: number;
+}
+
+export interface TechnologySummary {
+  name: string;
+  category: string | null;
+  version: string | null;
+  host_count: number;
+}
+
+export interface DashboardActivity {
+  id: string;
+  event_type: "domain_discovered" | "host_discovered" | "scan_job";
+  label: string;
+  project_name: string;
+  timestamp: string;
+  status: string | null;
+}
+
 export interface DashboardStats {
   total_projects: number;
   total_assets: number;
   total_hosts: number;
   total_domains: number;
-  technology_summary: { name: string; count: number }[];
+  total_subdomains: number;
+  total_technologies: number;
+  technology_summary: TechnologySummary[];
   risk_overview: Record<string, number>;
+  asset_classification: AssetCategoryCount[];
+  asset_growth: AssetGrowthPoint[];
+  last_successful_sync: string | null;
+  recent_activity: DashboardActivity[];
   recent_scan_jobs: ScanJob[];
 }
 
+export type GraphNodeType = "domain" | "host" | "technology";
+
+export interface GraphNode {
+  id: string;
+  type: GraphNodeType;
+  label: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  relation: string;
+}
+
 export interface GraphData {
-  nodes: { id: string; type: "domain" | "host" | "technology"; label: string }[];
-  edges: { source: string; target: string }[];
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  truncated: boolean;
+  nodes_truncated: boolean;
+  edges_truncated: boolean;
+  edge_limit: number;
+  included_edge_count: number;
+  total_counts: Record<GraphNodeType, number>;
+  included_counts: Record<GraphNodeType, number>;
+  limit: number;
 }

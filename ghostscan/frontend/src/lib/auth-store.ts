@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api } from "@/lib/api";
+import { api, setAccessToken } from "@/lib/api";
 
 export interface AuthUser {
   id: number;
@@ -15,7 +15,8 @@ interface AuthState {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, fullName: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
+  expireSession: () => void;
   fetchMe: () => Promise<void>;
 }
 
@@ -24,9 +25,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
 
   login: async (email, password) => {
-    const res = await api.post("/auth/login", { email, password });
-    localStorage.setItem("ghostscan_access_token", res.data.access_token);
-    localStorage.setItem("ghostscan_refresh_token", res.data.refresh_token);
+    const response = await api.post("/auth/login", { email, password });
+    setAccessToken(response.data.access_token);
     const me = await api.get("/auth/me");
     set({ user: me.data, isLoading: false });
   },
@@ -35,22 +35,32 @@ export const useAuthStore = create<AuthState>((set) => ({
     await api.post("/auth/register", { email, full_name: fullName, password });
   },
 
-  logout: () => {
-    localStorage.removeItem("ghostscan_access_token");
-    localStorage.removeItem("ghostscan_refresh_token");
+  logout: async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch {
+      // Local logout must still complete if the session already expired.
+    } finally {
+      setAccessToken(null);
+      set({ user: null, isLoading: false });
+    }
+  },
+
+  expireSession: () => {
+    setAccessToken(null);
     set({ user: null, isLoading: false });
   },
 
   fetchMe: async () => {
-    const token = localStorage.getItem("ghostscan_access_token");
-    if (!token) {
-      set({ isLoading: false });
-      return;
-    }
     try {
+      // Refresh cookie is HttpOnly and never exposed to JavaScript. A page
+      // reload obtains a new in-memory access token through this endpoint.
+      const refreshed = await api.post("/auth/refresh");
+      setAccessToken(refreshed.data.access_token);
       const me = await api.get("/auth/me");
       set({ user: me.data, isLoading: false });
     } catch {
+      setAccessToken(null);
       set({ user: null, isLoading: false });
     }
   },

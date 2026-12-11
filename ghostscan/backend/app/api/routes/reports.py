@@ -39,13 +39,7 @@ def generate_report(
         content = reporting.render_csv_export(db, project)
         path = reporting.save_report_file(content, project.id, "csv")
     elif payload.format == ReportFormat.PDF:
-        import os
-
-        from app.core.config import settings
-
-        filename = f"project-{project.id}-{payload.title.replace(' ', '_')}.pdf"
-        path = os.path.join(settings.REPORT_DIR, filename)
-        reporting.render_pdf_report(db, project, path)
+        path = reporting.render_pdf_report(db, project)
     else:
         raise HTTPException(status_code=400, detail="Unsupported report format")
 
@@ -71,4 +65,10 @@ def download_report(
     report = db.get(Report, report_id)
     if not report or report.project_id != project.id:
         raise HTTPException(status_code=404, detail="Report not found")
-    return FileResponse(report.file_path, filename=report.file_path.split("/")[-1])
+    try:
+        path = reporting.resolve_report_path(report.file_path)
+    except (OSError, ValueError):
+        raise HTTPException(status_code=404, detail="Report file not found")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Report file not found")
+    return FileResponse(path, filename=path.name)

@@ -1,226 +1,136 @@
-> **Security notice:** This repository is not production-ready. Scanning is disabled pending target-scope and SSRF protections; restart existing workers to apply this safeguard. Default infrastructure secrets are unsafe and tenant isolation is absent. See [implementation status](docs/IMPLEMENTATION_STATUS.md).
+# GhostScan
 
-# GhostScan V1.0.0
+> **Security and deployment status:** GhostScan is an in-progress authorized-asset inventory and intelligence workspace, **not production-ready**. Outbound reconnaissance remains disabled in the API and worker. Project authorization confirmation is not a target allowlist. Organization membership is not complete tenant isolation. See [implementation status](docs/IMPLEMENTATION_STATUS.md), the [threat model](docs/architecture/THREAT_MODEL.md), and [production configuration guidance](docs/deployment/PRODUCTION_CONFIGURATION.md).
 
-A reconnaissance dashboard for **authorized security assessments and lab environments**. GhostScan helps you discover, organize, and visualize information about assets you own or are explicitly authorized to assess — domains, subdomains, IPs, DNS records, TLS certificates, HTTP headers, and technology fingerprints.
+GhostScan preserves the existing FastAPI/SQLAlchemy backend and Next.js frontend. It presents project-scoped inventory and historical records for assets an operator is explicitly authorized to assess; it does not invent scan results, validated findings, asset-change history, or inferred relationships.
 
-**GhostScan intentionally does not include exploit execution, credential attacks, or any functionality designed to compromise systems.** Every scan job runs only passive, standard-protocol techniques (DNS resolution, a normal TLS handshake, a normal HTTP GET), and projects record an authorization confirmation, but it does not enforce scope. Scanning is disabled until safe scope enforcement is implemented.
+## Current capabilities
 
----
+- Project and inventory APIs with resource-level project access checks, existing member/organization workflows, and audit events.
+- Server-side refresh sessions with rotation, replay revocation, logout, short-lived access tokens, an HttpOnly refresh cookie, and login throttling. The additive migration must be applied to each deployment database before using the new session code.
+- A database-backed dashboard for project, domain, host, technology, inventory-label, and activity aggregates.
+- A project inventory explorer for stored domain, host, and generic asset rows, including manual generic-asset entry/removal and honest empty states.
+- A bounded relationship graph using only stored domain-parent, domain-host, and host-technology associations. It does not infer ownership, hosting, or vulnerability relationships.
+- Inventory-oriented report generation/download with confined file paths and CSV formula-cell escaping. Reports do not contain validated vulnerability findings.
+- Dark/light responsive workspace UI with search, filtering, loading/error/empty states, and clear distinctions between inventory labels and security findings.
 
-## Screenshots / What it looks like
+The graph and dashboard reflect records already in the database. Domain/host timestamps are first-seen/created timestamps only; property changes and removed-asset history are not modeled. Technology strings are indicators/catalog entries, not confirmed vulnerabilities.
 
-- **Landing page** — dark cyberpunk hero with neon green/cyan/purple accents, glassmorphism cards, Framer Motion entrance animations.
-- **Dashboard** — animated stat cards (Projects / Assets / Hosts / Domains), a technology bar chart and risk-level pie chart (Recharts), recent scan activity feed.
-- **Project detail** — browse existing domains, hosts, and scan history. New scans are disabled pending scope enforcement.
-- **Network graph** — React Flow diagram of Domain → Host → Technology relationships, pannable/zoomable with a minimap.
-- **Reports** — generate HTML / PDF / JSON / CSV exports per project and download them.
-- **Command palette** — `⌘K` / `Ctrl+K` anywhere in the authenticated app for quick navigation.
+## Reconnaissance safety boundary
 
-(No static mockup images are included in this delivery — run the app locally with `docker compose up` to see it live in under a minute.)
+**Do not enable scans.** The current scan API returns unavailable and workers reject queued/running work. Legacy helpers are not safe to re-enable: they do not yet enforce explicit per-project target allowlists at connection time, pin connections to validated public DNS results, revalidate redirects, or prevent rebinding/SSRF. A future scope engine must be implemented and adversarially tested in both API and workers before any outbound scanning is enabled. Restart old workers when deploying the fail-closed safeguard.
 
----
+## Technology
 
-## Tech Stack
+- **Backend:** Python, FastAPI, SQLAlchemy, Alembic, PostgreSQL, Celery, Redis.
+- **Frontend:** Next.js 16, React 19, TypeScript, Tailwind CSS.
+- **Visualizations:** Recharts charts and React Flow graph.
+- **Authentication:** short-lived JWT access token plus server-side refresh session; refresh token is an HttpOnly cookie.
+- **Exports:** HTML, PDF, JSON, and CSV report paths; report content is inventory-only today.
 
-| Layer | Tech |
-|---|---|
-| Backend | Python, FastAPI, SQLAlchemy 2.0, PostgreSQL, Alembic |
-| Background jobs | Celery + Redis |
-| Frontend | Next.js 14 (App Router), React, TypeScript, Tailwind CSS |
-| Visualization | React Flow (network graph), Recharts (charts) |
-| Animation | Framer Motion |
-| Auth | JWT (access + refresh), role-based access control (admin / analyst / viewer) |
-| Reporting | Jinja2 (HTML), WeasyPrint (PDF), native JSON/CSV export |
-| Deployment | Docker, Docker Compose |
+The frontend uses a committed npm lockfile. `npm ci` is the reproducible install path. Use Node.js 20.9 or later (the container files target Node 22). Backend requirements are pinned in `ghostscan/backend/requirements.txt`.
 
----
+## Local development
 
-## Project Structure
+### Backend
 
-```
-ghostscan/
-├── backend/
-│   ├── app/
-│   │   ├── api/routes/       # auth, users, projects, assets, scans, graph, reports, dashboard, activity
-│   │   ├── core/              # config, database session, security (JWT/hashing), deps (RBAC)
-│   │   ├── models/            # SQLAlchemy ORM models (User, Project, Domain, Host, Technology, Asset,
-│   │   │                      #   ScanJob, Report, ActivityLog)
-│   │   ├── schemas/           # Pydantic request/response schemas
-│   │   ├── services/          # audit logging, passive recon helpers, report rendering
-│   │   ├── workers/           # Celery app + scan job task
-│   │   ├── templates/         # Jinja2 HTML report template
-│   │   ├── tests/             # pytest suite (auth, authorization gating, dashboard stats)
-│   │   ├── seed.py            # example data seeder
-│   │   └── main.py            # FastAPI app entrypoint
-│   ├── alembic/                # migration scaffolding
-│   ├── requirements.txt
-│   └── Dockerfile
-├── frontend/
-│   ├── src/
-│   │   ├── app/                # Next.js App Router pages (landing, login, register, dashboard,
-│   │   │                       #   projects, projects/[id], graph, reports, settings)
-│   │   ├── components/         # Sidebar, AuthenticatedShell, StatCard, CommandPalette
-│   │   ├── lib/                 # axios client, zustand auth store, shared TS types
-│   │   └── styles/              # global cyberpunk theme CSS
-│   ├── tailwind.config.js       # neon green/cyan/purple theme tokens
-│   ├── package.json
-│   └── Dockerfile
-├── docker-compose.yml
-└── README.md
-```
-
----
-
-## Quick Start (Docker Compose)
-
-**Requirements:** Docker + Docker Compose installed.
+Use Python 3.11+ (the container image targets Python 3.12). From one terminal:
 
 ```bash
-git clone <this-repo>
+cd ghostscan/backend
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Edit `.env` and replace the development `SECRET_KEY` with a freshly generated random value, for example:
+
+```bash
+python -c 'import secrets; print(secrets.token_urlsafe(48))'
+```
+
+The example uses a local SQLite database and local Redis URLs; Redis/Celery are not required to run API tests, but Redis is needed for the worker. Apply the additive schema migrations before starting the app:
+
+```bash
+alembic upgrade head
+python -m app.bootstrap
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+The bootstrap command interactively creates the initial administrator. Self-registration creates viewer accounts; it does not grant administrator privileges. Development startup also calls `create_all()` for convenience, but that is **not** a migration strategy.
+
+### Frontend
+
+In a second terminal:
+
+```bash
+cd ghostscan/frontend
+cp .env.local.example .env.local
+npm ci
+npm run dev
+```
+
+Open <http://localhost:3000>. The browser uses the same-origin `/api/v1` path; Next.js proxies it to the backend using the server-side `GHOSTSCAN_API_PROXY_TARGET` from `.env.local`. Do not put a browser-facing `localhost` API URL into a deployed frontend. For a trusted remote development preview, set `NEXT_ALLOWED_DEV_ORIGINS` to the exact preview hostname (comma-separated only if needed); leave it empty for local development and do not use a broad wildcard. For a trusted preview gateway that consumes the standard `Authorization` header, see the carefully constrained preview notes in [production configuration](docs/deployment/PRODUCTION_CONFIGURATION.md).
+
+The API's interactive development documentation is at <http://localhost:8000/docs>. Do not expose interactive API documentation publicly without a deliberate access policy.
+
+### Docker Compose (development only)
+
+The Compose topology is explicitly for local development and contains default PostgreSQL/Redis credentials and non-TLS Redis. Its ports are bound to loopback. It is **not suitable for production**. Docker was unavailable during the current implementation pass, so this configuration and the Dockerfiles have not been built or smoke-tested here.
+
+```bash
 cd ghostscan
-
-# Backend env
 cp backend/.env.example backend/.env
-# Edit backend/.env and set a real SECRET_KEY before any real use
-
-# Frontend env (optional — defaults work for local Compose)
-cp frontend/.env.example frontend/.env.local
-
-# Build and start everything: Postgres, Redis, FastAPI, Celery worker, Next.js
+# Replace the example SECRET_KEY before starting.
 docker compose up --build
 ```
 
-Once containers are healthy:
-
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:8000
-- Interactive API docs (Swagger): http://localhost:8000/docs
-- Alternative API docs (ReDoc): http://localhost:8000/redoc
-
-### Initialize the administrator
-
-After the database schema exists, run this command from a trusted interactive terminal:
+In another terminal, initialize the administrator:
 
 ```bash
 docker compose exec backend python -m app.bootstrap
 ```
 
-Enter the administrator's email, name and password at the prompts. No password is supplied on the command line. Setup is blocked once initialized or when an existing administrator is present; existing accounts are not promoted. Registration through the UI always creates a viewer. Existing installations retain their users and projects. See the [bootstrap and migration notes](docs/architecture/ADMIN_BOOTSTRAP.md) before upgrading.
+The frontend is at <http://localhost:3000>; the API is available locally at <http://localhost:8000>. Existing databases require the reviewed adoption procedure in [migration guidance](docs/deployment/MIGRATIONS.md); do not apply migrations blindly.
 
-For development only, an explicitly labelled example project can be created under an **existing** administrator:
+## Verification
 
-```bash
-docker compose exec backend python -m app.seed --admin-email YOUR_EXISTING_ADMIN_EMAIL
-```
-
-The seed command does not create any account or password. Never use demo data as assessment evidence.
-
----
-
-## Local Development (without Docker)
-
-**Backend:**
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env   # then point DATABASE_URL at a local Postgres, or use sqlite for a quick spin
-uvicorn app.main:app --reload
-```
-
-**Celery worker** (needs Redis running locally):
-```bash
-cd backend
-celery -A app.workers.celery_app worker --loglevel=info
-```
-
-**Frontend:**
-```bash
-cd frontend
-npm install
-cp .env.example .env.local
-npm run dev
-```
-
-**Run the backend test suite:**
-```bash
-cd backend
-pytest
-```
-The tests use an in-memory SQLite database via fixtures in `app/tests/conftest.py`, so no external DB is required to run them.
-
----
-
-## Database Schema (high level)
-
-See the migration guide in `docs/deployment/MIGRATIONS.md` at repository root. Production mode validates settings but is not production-ready; tenant isolation is not implemented.
-
-- **users** — email, hashed password, role (admin/analyst/viewer), active flag
-- **projects** — name, description, status (active/archived/completed), `authorization_confirmed` flag + note, owner
-- **project_notes**, **screenshots** — freeform notes and uploaded screenshots per project
-- **domains** — name, root/child relationship, DNS records (JSON), SSL certificate info (JSON)
-- **hosts** — IP, hostname, open ports (JSON), HTTP headers (JSON), web server banner, risk level
-- **technologies** + **host_technologies** — deduplicated per-project technology list, many-to-many with hosts
-- **assets** — a lightweight unified inventory row (domain/subdomain/ip/url/service) with tags and risk level
-- **scan_jobs** — scan type, status, target, progress %, result summary (JSON), timestamps
-- **reports** — generated report metadata + file path (HTML/PDF/JSON/CSV)
-- **activity_logs** — append-only audit trail of user actions (login, project create/delete, scan queued, report generated, ...)
-
-Development startup still creates missing tables with `Base.metadata.create_all()`; this is not a schema upgrade mechanism. For a new database, apply migrations before starting. Existing databases require the reviewed adoption procedure in the migration guide:
+From `ghostscan/backend`:
 
 ```bash
-cd backend
-alembic upgrade head  # fresh database; see migration guide for existing databases
+.venv/bin/python -m pytest -q
+.venv/bin/python -m pip install pip-audit
+.venv/bin/pip-audit -r requirements.txt
+.venv/bin/python -m pip check
 ```
 
----
+From `ghostscan/frontend`:
 
-## API Overview
+```bash
+npm ci
+npm run lint
+npm run build
+npm audit
+```
 
-Full interactive documentation is auto-generated by FastAPI at `/docs` and `/redoc`. Key route groups (all under `/api/v1`):
+The backend suite uses SQLite fixtures. Passing it does not prove PostgreSQL production behavior, browser end-to-end workflows, worker network safety, deployment health, or tenant isolation. The current branch has no frontend browser E2E suite. Check [implementation status](docs/IMPLEMENTATION_STATUS.md) for the latest results and limitations.
 
-| Route | Purpose |
-|---|---|
-| `POST /auth/register`, `/auth/login`, `/auth/refresh`, `GET /auth/me` | Authentication |
-| `GET/POST/PATCH/DELETE /projects` | Project CRUD, archive |
-| `POST /projects/{id}/notes` | Project notes |
-| `GET/POST /projects/{id}/domains`, `/hosts`, `/assets` | Asset inventory |
-| `GET/POST /projects/{id}/scans`, `POST /projects/{id}/scans/{job_id}/cancel` | Scan job lifecycle |
-| `GET /projects/{id}/graph/network`, `/timeline` | Visualization data |
-| `GET/POST /projects/{id}/reports`, `GET .../{report_id}/download` | Reporting |
-| `GET /dashboard/stats` | Aggregated dashboard metrics |
-| `GET /activity` | Audit log (admin only) |
-| `GET/PATCH /users`, `/users/me`, `/users/{id}/role` | User management |
+## Important product/data boundaries
 
----
+- `authorization_confirmed` records an operator acknowledgement; there is no formal target scope/allowlist yet.
+- `Host.risk_level` and `Asset.risk_level` are inventory labels, not findings or verified risk scores.
+- Findings with evidence, confidence, remediation, retest state, and history are not modeled.
+- Inventory change/removal history, scheduled monitoring, alerts, and a complete multi-tenant boundary are not implemented.
+- Organization membership does not automatically grant project access; project access remains resource-specific. Platform administrators retain global access.
+- Reports summarize current inventory and must not be described as vulnerability assessments.
 
-## Security Notes
+## Further documentation
 
-- Passwords hashed with bcrypt (via passlib).
-- JWT access + refresh tokens; access tokens carry the user's role for fast authorization checks.
-- Role-based access control on every mutating route (`require_analyst_or_admin`, `require_admin`).
-- Rate limiting via `slowapi` (default 100 req/min, configurable).
-- Security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
-- Append-only audit log for logins, project changes, scan jobs, and report generation.
-- **Authorization gating is enforced in the backend**, not just the UI: `POST /projects` requires `authorization_confirmed: true`, but that is not scope enforcement. The API and updated worker refuse scan execution pending a safe scope engine.
-- Recon logic (`app/services/recon.py`) is deliberately limited to passive/standard-protocol operations: DNS lookups, a normal TLS handshake to read the presented certificate, and a normal HTTP GET to read response headers. There is no port sweep, brute force, or exploit logic anywhere in the codebase.
-
----
-
-## What's Implemented vs. Scaffolded
-
-This is a real, working full-stack application, not a mockup — but given the scope of the original spec, a few items are intentionally simpler than a multi-week production build would be, and are good next extensions:
-
-- **Technology fingerprinting** uses a small illustrative signature set based on response headers (`detect_technologies` in `recon.py`). A production version would plug in a fuller signature database (e.g. Wappalyzer-style rules).
-- **Subdomain enumeration** (`ScanType.SUBDOMAIN_ENUM`) is modeled in the schema/enum but not yet wired to a concrete passive source (e.g. certificate transparency logs) — the legacy `run_scan_job` task contains DNS lookup, SSL inspection, and HTTP fingerprint code, but execution is disabled pending scope enforcement.
-- **Domain relationship / technology graphs** beyond the network graph, and the discovery **timeline UI**, have working API endpoints (`/graph/network`, `/graph/timeline`) but only the network graph has a dedicated frontend page — timeline/tech-graph views are a straightforward addition using the same endpoints.
-- **Notifications center** has a placeholder icon in the sidebar; there's no backend-driven notification stream yet (the `activity_logs` table is the natural backing store to wire up).
-- **Screenshot upload** has a model (`Screenshot`) but no upload endpoint/UI yet.
-- Tests cover auth, authorization gating, and dashboard stats as a foundation — extending coverage to the scan/report/graph routes is the natural next step.
-
----
-
-## License
-
-Provided as-is for portfolio and authorized security-assessment use.
+- [Implementation status and verified/incomplete work](docs/IMPLEMENTATION_STATUS.md)
+- [Prioritized audit and upgrade plan](docs/architecture/UPGRADE_AUDIT_AND_PLAN.md)
+- [Threat model and scan-safety requirements](docs/architecture/THREAT_MODEL.md)
+- [Migration and existing-database adoption guide](docs/deployment/MIGRATIONS.md)
+- [Production configuration guardrails](docs/deployment/PRODUCTION_CONFIGURATION.md)
+- [Project organization assignment](docs/architecture/PROJECT_ORGANIZATION_ASSIGNMENT.md)
+- [Project membership and backfill](docs/architecture/PROJECT_MEMBERSHIP_AND_BACKFILL.md)

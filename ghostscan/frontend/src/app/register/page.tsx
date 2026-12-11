@@ -6,6 +6,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Ghost, UserPlus } from "lucide-react";
 import { useAuthStore } from "@/lib/auth-store";
+import { getApiErrorMessage } from "@/lib/api";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -23,8 +24,8 @@ export default function RegisterPage() {
     try {
       await register(email, fullName, password);
       router.push("/login");
-    } catch (err: any) {
-      setError(err?.response?.data?.detail || "Registration failed");
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, "Registration failed"));
     } finally {
       setLoading(false);
     }

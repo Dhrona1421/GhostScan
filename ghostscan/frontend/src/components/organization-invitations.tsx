@@ -5,6 +5,17 @@ import { api } from "@/lib/api";
 
 type Invitation = { id: number; recipient_user_id: number; expires_at: string; accepted_at: string | null; revoked_at: string | null };
 
+function expirationTimestamp(value: string) {
+  const normalized = value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`;
+  const timestamp = Date.parse(normalized);
+  return Number.isNaN(timestamp) ? null : timestamp;
+}
+
+function expirationLabel(value: string) {
+  const timestamp = expirationTimestamp(value);
+  return timestamp === null ? "date unavailable" : new Date(timestamp).toLocaleString();
+}
+
 export function InvitationAcceptance({ userId, onAccepted }: { userId: number; onAccepted: () => Promise<void> }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,13 +50,26 @@ export function OrganizationInvitations({ organizationId }: { organizationId: nu
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  async function load() {
-    setLoading(true);
-    try { const result = await api.get(`/organizations/${organizationId}/invitations`); setInvitations(result.data); }
-    catch { setError("Could not load invitations."); }
-    finally { setLoading(false); }
+  const [now, setNow] = useState(0);
+  async function load(isActive: () => boolean = () => true) {
+    if (isActive()) setLoading(true);
+    try {
+      const result = await api.get<Invitation[]>(`/organizations/${organizationId}/invitations`);
+      if (isActive()) setInvitations(result.data);
+    } catch { if (isActive()) setError("Could not load invitations."); }
+    finally { if (isActive()) setLoading(false); }
   }
-  useEffect(() => { void load(); }, [organizationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let active = true;
+    void load(() => active);
+    return () => { active = false; };
+  }, [organizationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const updateNow = () => setNow(Date.now());
+    updateNow();
+    const interval = window.setInterval(updateNow, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
   async function create(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(""); setMessage(""); setCode("");
     try {
@@ -64,7 +88,9 @@ export function OrganizationInvitations({ organizationId }: { organizationId: nu
   function status(item: Invitation) {
     if (item.accepted_at) return "accepted";
     if (item.revoked_at) return "revoked";
-    return Date.parse(item.expires_at.endsWith("Z") || /[+-]\d\d:\d\d$/.test(item.expires_at) ? item.expires_at : `${item.expires_at}Z`) <= Date.now() ? "expired" : "pending";
+    const expiration = expirationTimestamp(item.expires_at);
+    if (expiration === null) return "unknown";
+    return expiration <= now ? "expired" : "pending";
   }
   return <section className="glass rounded-xl p-5 space-y-3 text-sm">
     <h2 className="text-neon-green">Account-bound invitations</h2>
@@ -78,7 +104,7 @@ export function OrganizationInvitations({ organizationId }: { organizationId: nu
       <button disabled={busy || !recipient || !!code} className="px-3 py-2 bg-neon-green text-black rounded disabled:opacity-40">Create invitation</button>
     </form>
     {loading ? <p>Loading invitations…</p> : invitations.length === 0 ? <p>No invitations.</p> : <ul className="space-y-2">{invitations.map((item) => <li key={item.id} className="flex flex-wrap gap-3 items-center">
-      <span>Account #{item.recipient_user_id} — {status(item)} — expires {new Date(item.expires_at.endsWith("Z") || /[+-]\d\d:\d\d$/.test(item.expires_at) ? item.expires_at : `${item.expires_at}Z`).toLocaleString()}</span>
+      <span>Account #{item.recipient_user_id} — {status(item)} — expires {expirationLabel(item.expires_at)}</span>
       {status(item) === "pending" && <button disabled={busy} onClick={() => void revoke(item.id)} className="underline text-risk-critical disabled:opacity-40">Revoke</button>}
     </li>)}</ul>}
     {invitations.length === 100 && <p>Showing the most recent 100 invitations.</p>}

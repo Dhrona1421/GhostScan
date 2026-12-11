@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AuthenticatedShell } from "@/components/authenticated-shell";
 import { InvitationAcceptance, OrganizationInvitations } from "@/components/organization-invitations";
 import { useAuthStore } from "@/lib/auth-store";
-import { api } from "@/lib/api";
+import { api, getApiErrorMessage } from "@/lib/api";
 
 type Organization = { id: number; name: string };
 type Member = { id: number; user_id: number; role: string };
@@ -58,7 +58,7 @@ export default function OrganizationsPage() {
     try {
       await api.post("/organizations", { name });
       setName(""); await load(); setMessage("Organization created.");
-    } catch (err: any) { setError(err?.response?.data?.detail || "Could not create organization."); }
+    } catch (err: unknown) { setError(getApiErrorMessage(err, "Could not create organization.")); }
     finally { setBusy(false); }
   }
   async function addMember(e: React.FormEvent) {
@@ -68,7 +68,7 @@ export default function OrganizationsPage() {
       await api.post(`/organizations/${selected}/members`, { user_id: Number(memberId) });
       const response = await api.get(`/organizations/${selected}/members`);
       setMembers(response.data); setMemberId(""); setMessage("Member added.");
-    } catch (err: any) { setError(err?.response?.data?.detail || "Could not add member."); }
+    } catch (err: unknown) { setError(getApiErrorMessage(err, "Could not add member.")); }
     finally { setBusy(false); }
   }
 
@@ -79,7 +79,7 @@ export default function OrganizationsPage() {
       await api.delete(`/organizations/${selected}/members/${member.id}`);
       const response = await api.get(`/organizations/${selected}/members`);
       setMembers(response.data); setMessage("Member and associated project grants removed.");
-    } catch (err: any) { setError(typeof err?.response?.data?.detail === "string" ? err.response.data.detail : "Could not remove member."); }
+    } catch (err: unknown) { setError(getApiErrorMessage(err, "Could not remove member.")); }
     finally { setBusy(false); }
   }
   async function changeRole(member: Member) {
@@ -91,7 +91,7 @@ export default function OrganizationsPage() {
       await api.patch(`/organizations/${selected}/members/${member.id}/role`, { role });
       const response = await api.get(`/organizations/${selected}/members`);
       setMembers(response.data); setMessage("Organization role updated.");
-    } catch (err: any) { setError(typeof err?.response?.data?.detail === "string" ? err.response.data.detail : "Could not update role."); }
+    } catch (err: unknown) { setError(getApiErrorMessage(err, "Could not update role.")); }
     finally { setBusy(false); }
   }
   const canRemove = user?.role === "admin" || members.some((member) => member.user_id === user?.id && member.role === "owner");
