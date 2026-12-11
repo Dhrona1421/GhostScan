@@ -5,7 +5,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Plus, FolderKanban, ShieldCheck, ShieldOff } from "lucide-react";
 import { AuthenticatedShell } from "@/components/authenticated-shell";
-import { api } from "@/lib/api";
+import { api, getApiErrorMessage } from "@/lib/api";
 import { Project } from "@/lib/types";
 
 export default function ProjectsPage() {

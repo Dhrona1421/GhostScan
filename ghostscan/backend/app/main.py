@@ -5,19 +5,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 
 from app.api import api_router
 from app.core.config import settings
 from app.core.database import Base, engine, SessionLocal
+from app.core.rate_limits import limiter
 from app.models.bootstrap import BootstrapState
 from app.models.user import User, UserRole
 from sqlalchemy.exc import IntegrityError
-
-limiter = Limiter(key_func=get_remote_address, default_limits=[settings.RATE_LIMIT_DEFAULT])
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -57,8 +54,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-GhostScan-Authorization"],
 )
 
 
@@ -68,6 +65,10 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+    if settings.ENVIRONMENT == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 
@@ -77,11 +78,6 @@ async def request_validation_handler(request: Request, exc: RequestValidationErr
     if request.url.path == f"{settings.API_V1_PREFIX}/organization-invitations/accept":
         return JSONResponse(status_code=422, content={"detail": "Invalid invitation request"}, headers={"Cache-Control": "no-store"})
     return await request_validation_exception_handler(request, exc)
-
-
-@app.exception_handler(ValueError)
-async def value_error_handler(request: Request, exc: ValueError):
-    return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)

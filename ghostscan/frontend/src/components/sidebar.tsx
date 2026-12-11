@@ -3,86 +3,108 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Boxes,
+  Building2,
+  FileText,
+  FolderKanban,
   Ghost,
   LayoutDashboard,
-  FolderKanban,
-  Building2,
-  Network,
-  FileText,
-  Settings,
-  Bell,
   LogOut,
+  Network,
+  Settings,
+  X,
 } from "lucide-react";
 import clsx from "clsx";
 import { useAuthStore } from "@/lib/auth-store";
 
 const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/projects", label: "Projects", icon: FolderKanban },
-  { href: "/organizations", label: "Organizations", icon: Building2 },
-  { href: "/graph", label: "Visualization", icon: Network },
+  { href: "/assets", label: "Asset inventory", icon: Boxes },
+  { href: "/graph", label: "Surface graph", icon: Network },
   { href: "/reports", label: "Reports", icon: FileText },
+  { href: "/organizations", label: "Organizations", icon: Building2 },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Sidebar() {
+export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuthStore();
 
   return (
-    <aside className="hidden md:flex flex-col w-60 shrink-0 border-r border-border bg-panel/80 backdrop-blur-xl h-screen sticky top-0">
-      <div className="flex items-center gap-2 px-6 py-6 text-neon-green">
-        <Ghost className="w-6 h-6" />
-        <span className="font-mono tracking-widest text-sm">GHOSTSCAN</span>
-      </div>
-
-      <nav className="flex-1 px-3 space-y-1">
-        {navItems.map((item) => {
-          const active = pathname?.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={clsx(
-                "flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-mono transition",
-                active
-                  ? "bg-neon-green/10 text-neon-green border border-neon-green/30 shadow-glow"
-                  : "text-neon-green/50 hover:text-neon-green hover:bg-neon-green/5"
-              )}
-            >
-              <item.icon className="w-4 h-4" />
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
-
-      <div className="px-3 pb-6 space-y-1 border-t border-border pt-4">
-        <button className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-mono text-neon-cyan/70 hover:text-neon-cyan hover:bg-neon-cyan/5 transition">
-          <Bell className="w-4 h-4" />
-          Notifications
-        </button>
-        <div className="flex items-center gap-3 px-3 py-2 text-xs text-neon-green/50 font-mono">
-          <div className="w-7 h-7 rounded-full bg-neon-green/10 border border-neon-green/30 flex items-center justify-center text-neon-green">
-            {user?.full_name?.[0]?.toUpperCase() || "?"}
+    <>
+      {open && <button type="button" aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm md:hidden" onClick={onClose} />}
+      <aside className={clsx(
+        "fixed inset-y-0 left-0 z-50 flex h-screen w-[272px] shrink-0 flex-col border-r border-border bg-panel/95 px-3 transition-transform duration-200 md:sticky md:top-0 md:translate-x-0",
+        open ? "translate-x-0" : "-translate-x-full md:translate-x-0",
+      )}>
+        <div className="flex h-[76px] items-center gap-3 px-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-neon-cyan/25 bg-neon-cyan/10 text-neon-cyan">
+            <Ghost className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div className="flex-1 truncate">
-            <div className="text-neon-green truncate">{user?.full_name}</div>
-            <div className="text-neon-green/40 truncate">{user?.role}</div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold tracking-[0.14em] text-ink">GHOSTSCAN</div>
+            <div className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.18em] text-muted">Surface intelligence</div>
+          </div>
+          <button type="button" className="ml-auto rounded-md p-2 text-muted hover:bg-panel-alt md:hidden" onClick={onClose} aria-label="Close navigation"><X className="h-4 w-4" /></button>
+        </div>
+
+        <div className="px-3 pb-3 pt-1">
+          <div className="rounded-lg border border-border bg-panel-alt/65 px-3 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-ink">
+              <span className="h-1.5 w-1.5 rounded-full bg-risk-medium" />
+              Recon is paused
+            </div>
+            <p className="mt-1 text-[11px] leading-4 text-muted">Scope validation is required before outbound scans can run.</p>
           </div>
         </div>
-        <button
-          onClick={() => {
-            logout();
-            router.push("/login");
-          }}
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-mono text-neon-pink/70 hover:text-neon-pink hover:bg-neon-pink/5 transition"
-        >
-          <LogOut className="w-4 h-4" />
-          Sign Out
-        </button>
-      </div>
-    </aside>
+
+        <nav aria-label="Primary navigation" className="flex-1 space-y-1 px-1 py-3">
+          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted/80">Workspace</p>
+          {navItems.map((item) => {
+            const active = pathname === item.href || (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`));
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                onClick={onClose}
+                className={clsx(
+                  "group flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors",
+                  active
+                    ? "bg-neon-green/10 text-neon-green ring-1 ring-inset ring-neon-green/15"
+                    : "text-muted hover:bg-panel-alt hover:text-ink",
+                )}
+              >
+                <item.icon className={clsx("h-[17px] w-[17px] shrink-0", active ? "text-neon-cyan" : "text-muted group-hover:text-ink")} aria-hidden="true" />
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-border px-2 py-4">
+          <div className="flex items-center gap-3 rounded-lg px-2 py-2">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neon-green/10 text-xs font-semibold text-neon-green ring-1 ring-inset ring-neon-green/20">
+              {user?.full_name?.[0]?.toUpperCase() || "?"}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-medium text-ink">{user?.full_name || "Analyst"}</div>
+              <div className="mt-0.5 truncate text-[10px] uppercase tracking-[0.1em] text-muted">{user?.role || "viewer"}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void logout().finally(() => router.push("/login"))}
+              className="rounded-md p-2 text-muted transition hover:bg-risk-critical/10 hover:text-risk-critical"
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </aside>
+    </>
   );
 }

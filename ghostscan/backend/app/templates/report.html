@@ -30,10 +30,12 @@
   <h2>Executive Summary</h2>
   <div class="exec-summary">
     <p>
-      This report summarizes reconnaissance findings for the "{{ project.name }}" engagement,
-      conducted under confirmed authorization. It covers {{ summary.total_domains }} domain(s),
-      {{ summary.total_hosts }} host(s), {{ summary.total_technologies }} identified technolog{{ 'y' if summary.total_technologies == 1 else 'ies' }},
-      and {{ summary.total_assets }} tracked asset(s) across {{ summary.total_scans }} scan job(s).
+      This report summarizes inventory records currently stored for the "{{ project.name }}" project.
+      It covers {{ summary.total_domains }} domain(s), {{ summary.total_hosts }} host(s),
+      {{ summary.total_technologies }} technology record(s), {{ summary.total_assets }} generic asset record(s),
+      and {{ summary.total_scans }} historical scan job(s).
+      {% if project.authorization_confirmed %}An authorization attestation is recorded for this project.{% else %}No authorization attestation is recorded for this project.{% endif %}
+      This is descriptive inventory only; it is not a vulnerability assessment and contains no validated findings.
     </p>
     {% if project.description %}<p>{{ project.description }}</p>{% endif %}
   </div>
@@ -80,12 +82,12 @@
     {% endfor %}
   </table>
 
-  <h2>Findings &amp; Recommendations</h2>
+  <h2>Review Notes</h2>
   <p>
-    Review exposed services and technologies above for outdated versions or unnecessary
-    public exposure. Confirm certificate expiry dates are monitored, and that DNS records
-    reflect only intended infrastructure. This report is descriptive only — no exploitation
-    or intrusive testing was performed.
+    GhostScan currently exports stored inventory and scan history; it does not create or
+    validate security findings. Review asset ownership and scope, verify technology versions
+    with authoritative evidence, and confirm DNS and certificate observations before making
+    remediation decisions. A missing record is not evidence that an asset or risk is absent.
   </p>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  darkMode: "class",
+  darkMode: ["class", '[data-theme="dark"]'],
   content: [
     "./src/app/**/*.{ts,tsx}",
     "./src/components/**/*.{ts,tsx}",
@@ -8,53 +8,44 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        void: "#05070a",
-        panel: "#0b0f0e",
-        "panel-alt": "#0f1613",
-        border: "#1f3d33",
+        void: "rgb(var(--canvas) / <alpha-value>)",
+        panel: "rgb(var(--surface) / <alpha-value>)",
+        "panel-alt": "rgb(var(--surface-raised) / <alpha-value>)",
+        border: "rgb(var(--line) / <alpha-value>)",
+        ink: "rgb(var(--ink) / <alpha-value>)",
+        muted: "rgb(var(--muted) / <alpha-value>)",
         neon: {
-          green: "#39ff14",
-          cyan: "#00e5ff",
-          purple: "#a970ff",
-          pink: "#ff2e88",
+          green: "rgb(var(--brand) / <alpha-value>)",
+          cyan: "rgb(var(--accent) / <alpha-value>)",
+          purple: "rgb(var(--violet) / <alpha-value>)",
+          pink: "rgb(var(--pink) / <alpha-value>)",
         },
         risk: {
-          info: "#6b7280",
-          low: "#39ff14",
-          medium: "#facc15",
-          high: "#ff8a2e",
-          critical: "#ff2e4d",
+          info: "rgb(var(--risk-info) / <alpha-value>)",
+          low: "rgb(var(--risk-low) / <alpha-value>)",
+          medium: "rgb(var(--risk-medium) / <alpha-value>)",
+          high: "rgb(var(--risk-high) / <alpha-value>)",
+          critical: "rgb(var(--risk-critical) / <alpha-value>)",
         },
       },
       fontFamily: {
-        mono: ["'JetBrains Mono'", "'Fira Code'", "monospace"],
-        sans: ["'Inter'", "sans-serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       boxShadow: {
-        glow: "0 0 20px rgba(57, 255, 20, 0.35)",
-        "glow-cyan": "0 0 20px rgba(0, 229, 255, 0.35)",
-        "glow-purple": "0 0 20px rgba(169, 112, 255, 0.35)",
+        glow: "0 8px 24px rgb(var(--brand) / 0.12)",
+        "glow-cyan": "0 8px 24px rgb(var(--accent) / 0.12)",
+        "glow-purple": "0 8px 24px rgb(var(--violet) / 0.12)",
+        panel: "0 24px 70px rgb(0 0 0 / 0.18)",
       },
       backgroundImage: {
-        grid: "linear-gradient(rgba(57,255,20,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(57,255,20,0.06) 1px, transparent 1px)",
+        grid: "linear-gradient(rgb(var(--line) / 0.2) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--line) / 0.2) 1px, transparent 1px)",
       },
       backgroundSize: {
         grid: "36px 36px",
       },
       animation: {
         "pulse-slow": "pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite",
-        scan: "scan 3s linear infinite",
-        flicker: "flicker 2.8s linear infinite",
-      },
-      keyframes: {
-        scan: {
-          "0%": { transform: "translateY(-100%)" },
-          "100%": { transform: "translateY(100%)" },
-        },
-        flicker: {
-          "0%, 19%, 21%, 23%, 25%, 54%, 56%, 100%": { opacity: 1 },
-          "20%, 24%, 55%": { opacity: 0.6 },
-        },
       },
     },
   },

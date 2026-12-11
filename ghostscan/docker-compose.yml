@@ -1,5 +1,5 @@
-version: "3.9"
-
+# Development-only topology. The built-in credentials and Redis setup are NOT
+# suitable for production. Production requirements are documented separately.
 services:
   db:
     image: postgres:16-alpine
@@ -11,7 +11,7 @@ services:
     volumes:
       - ghostscan_pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ghostscan"]
       interval: 5s
@@ -22,7 +22,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -36,21 +36,34 @@ services:
     env_file:
       - ./backend/.env
     environment:
+      ENVIRONMENT: development
       DATABASE_URL: postgresql+psycopg2://ghostscan:ghostscan@db:5432/ghostscan
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
       CORS_ORIGINS: '["http://localhost:3000"]'
+      UPLOAD_DIR: /app/uploads
+      REPORT_DIR: /app/reports
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ghostscan_uploads:/app/uploads
       - ghostscan_reports:/app/reports
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
 
   celery_worker:
     build:
@@ -60,10 +73,13 @@ services:
     env_file:
       - ./backend/.env
     environment:
+      ENVIRONMENT: development
       DATABASE_URL: postgresql+psycopg2://ghostscan:ghostscan@db:5432/ghostscan
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
+      UPLOAD_DIR: /app/uploads
+      REPORT_DIR: /app/reports
     depends_on:
       db:
         condition: service_healthy
@@ -76,13 +92,20 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        GHOSTSCAN_API_PROXY_TARGET: http://backend:8000
+        NEXT_PUBLIC_API_URL: /api/v1
+        NEXT_PUBLIC_PREVIEW_AUTH_HEADER: "false"
     restart: unless-stopped
     environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+      GHOSTSCAN_API_PROXY_TARGET: http://backend:8000
+      NEXT_PUBLIC_API_URL: /api/v1
+      NEXT_PUBLIC_PREVIEW_AUTH_HEADER: "false"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
 volumes:
   ghostscan_pgdata:

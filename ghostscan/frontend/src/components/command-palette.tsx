@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Command } from "cmdk";
-import { LayoutDashboard, FolderKanban, Network, FileText, Settings, Search } from "lucide-react";
+import { LayoutDashboard, FolderKanban, Network, FileText, Settings, Search, Boxes } from "lucide-react";
 
 const actions = [
   { label: "Go to Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Go to Projects", href: "/projects", icon: FolderKanban },
+  { label: "Go to Asset inventory", href: "/assets", icon: Boxes },
   { label: "Go to Visualization", href: "/graph", icon: Network },
   { label: "Go to Reports", href: "/reports", icon: FileText },
   { label: "Go to Settings", href: "/settings", icon: Settings },
@@ -25,18 +26,23 @@ export function CommandPalette() {
       }
       if (e.key === "Escape") setOpen(false);
     }
+    const openFromToolbar = () => setOpen(true);
     document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
+    window.addEventListener("ghostscan:open-command", openFromToolbar);
+    return () => {
+      document.removeEventListener("keydown", handler);
+      window.removeEventListener("ghostscan:open-command", openFromToolbar);
+    };
   }, []);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[1000] flex items-start justify-center pt-32 bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-[1000] flex items-start justify-center bg-black/55 px-4 pt-[12vh] backdrop-blur-sm"
       onClick={() => setOpen(false)}
     >
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg">
+      <div role="dialog" aria-modal="true" aria-label="Command menu" onClick={(e) => e.stopPropagation()} className="w-full max-w-lg">
         <Command className="glass rounded-xl overflow-hidden border border-neon-green/30 shadow-glow">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
             <Search className="w-4 h-4 text-neon-green/50" />

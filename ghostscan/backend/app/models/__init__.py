@@ -3,6 +3,7 @@ Import every model so Base.metadata is fully populated for Alembic
 autogeneration and for `Base.metadata.create_all()` in dev/test.
 """
 from app.models.user import User, UserRole  # noqa: F401
+from app.models.auth_session import AuthSession, LoginThrottle  # noqa: F401
 from app.models.project import Project, ProjectNote, ProjectStatus, Screenshot  # noqa: F401
 from app.models.asset import (  # noqa: F401
     Asset,
