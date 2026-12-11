@@ -1,7 +1,14 @@
+import os
+
+# Tests must never connect to a deployment database.
+os.environ["DATABASE_URL"] = "sqlite://"
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+import app.main as main_module
 
 from app.core.database import Base, get_db
 from app.main import app
@@ -10,8 +17,9 @@ TEST_DATABASE_URL = "sqlite:///:memory:"
 
 
 @pytest.fixture()
-def db_session():
-    engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+def db_session(monkeypatch):
+    engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    monkeypatch.setattr(main_module, "engine", engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base.metadata.create_all(bind=engine)
     session = TestingSessionLocal()
@@ -19,6 +27,7 @@ def db_session():
         yield session
     finally:
         session.close()
+        engine.dispose()
 
 
 @pytest.fixture()

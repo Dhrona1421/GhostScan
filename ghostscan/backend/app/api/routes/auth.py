@@ -23,14 +23,11 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    # First registered user becomes admin; everyone after defaults to viewer
-    # and must be promoted by an admin. This avoids privilege bugs in demo setups.
-    is_first_user = db.query(User).count() == 0
     user = User(
         email=payload.email,
         full_name=payload.full_name,
         hashed_password=hash_password(payload.password),
-        role=UserRole.ADMIN if is_first_user else UserRole.VIEWER,
+        role=UserRole.VIEWER,
     )
     db.add(user)
     db.commit()

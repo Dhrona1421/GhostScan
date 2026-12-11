@@ -1,0 +1,20 @@
+# Account-bound organization invitations
+
+This feature is an interim membership workflow, **not tenant isolation**. Global platform administrators retain broad access, and project permissions remain separate from organization membership.
+
+An organization owner or platform admin can create an invitation for a recipient **account ID** from the Organizations page. The recipient sees their own account ID on that page and must communicate it to the issuer through a trusted channel. Confirm the ID independently before issuing: creation intentionally does not verify whether an ID exists, so organization owners cannot use this endpoint to enumerate the global user directory. The issuer must deliver the one-time code through a trusted out-of-band channel. Codes expire after at most 24 hours; at most 100 unexpired, unused, unrevoked invitations can exist per organization. The page lists the latest 100 invitations.
+
+The recipient signs in to the intended existing account and enters the code in the Organizations page. The server checks the authenticated account ID matches the intended ID, the issuer still has authority, and the code is unexpired, unused and unrevoked. Acceptance grants **ordinary organization membership only**, not owner status, global permissions or project access. A person who receives the code but cannot authenticate as that account cannot redeem it. Account IDs are not proof of real-world identity, and public registration still lacks email verification; establish identity independently. No email is sent by GhostScan.
+
+Codes use 32 random bytes and only their SHA-256 hashes are stored. The raw code is returned once over HTTPS in a `Cache-Control: no-store` response and remains only in issuer UI memory until dismissed or the page closes. It is never placed in a URL; list APIs and audit events contain no code or hash. Protect browser sessions and do not configure proxies, monitoring, error collectors or logs to capture request/response bodies. Invalid invitation acceptance input is not reflected in the API response. Codes can be revoked by organization owners or platform administrators. Demoting an owner revokes that owner's outstanding invitations; removing an organization member revokes outstanding invitations addressed to or created by that user. The issuer's authority is checked again on redemption. Organization-owner demotion explicitly revokes their pending codes; platform-role or direct database changes do not automatically revoke every outstanding invitation, so revoke pending codes when changing global privileges rather than relying on temporary loss of authority. Revocation does not undo an already accepted membership; remove that membership separately.
+
+## API and migration
+
+- `POST /api/v1/organizations/{id}/invitations` with `recipient_user_id` and optional `expires_hours` (1–24). The response includes `code` once. Only organization owners or global admins can create.
+- `GET /api/v1/organizations/{id}/invitations` lists metadata only for owners/admins (latest 100).
+- `POST /api/v1/organizations/{id}/invitations/{invitation_id}/revoke` revokes an unused invitation.
+- `POST /api/v1/organization-invitations/accept` accepts `{"code": "..."}` for the logged-in account.
+
+Apply Alembic revision `20261211_org_invites` before starting updated application code. It adds an invitation table and does not change existing memberships. Its recipient ID deliberately lacks a foreign key so creation cannot probe account existence; the authenticated recipient is validated on acceptance. A destructive downgrade is not provided; use the tested backup/restore procedure. PostgreSQL serializes competing claims using an organization row lock and invitation row lock. SQLite does not offer equivalent row-level locking and is not a production concurrency/security substitute.
+
+The 100-pending cap is a resource guard, not a complete rate-limiting or abuse-prevention system. Independent login/invitation throttling, MFA, email verification, notifications and a full security review remain outstanding. Scanning stays disabled.

@@ -6,6 +6,7 @@ import {
   Ghost,
   LayoutDashboard,
   FolderKanban,
+  Building2,
   Network,
   FileText,
   Settings,
@@ -18,6 +19,7 @@ import { useAuthStore } from "@/lib/auth-store";
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/organizations", label: "Organizations", icon: Building2 },
   { href: "/graph", label: "Visualization", icon: Network },
   { href: "/reports", label: "Reports", icon: FileText },
   { href: "/settings", label: "Settings", icon: Settings },

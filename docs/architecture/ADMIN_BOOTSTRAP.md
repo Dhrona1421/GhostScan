@@ -1,0 +1,13 @@
+# Administrator bootstrap and upgrade
+
+Public registration always creates a viewer. There is no network bootstrap endpoint. On a trusted host, after the legacy schema has been initialized, run `python -m app.bootstrap` interactively in the backend environment (Compose: `docker compose exec backend python -m app.bootstrap`). Enter email, full name and password twice at the prompts. The password is not accepted via command arguments or piped input. Passwords use the existing bcrypt scheme: 8–128 characters, at most 72 UTF-8 bytes. The new admin, singleton setup marker and `auth.bootstrap` audit entry commit together. An existing user cannot be promoted through bootstrap; choose a new email. Concurrent setup attempts are constrained by the marker's primary key.
+
+Existing installations with an administrator keep all accounts and data. Application startup records a marker for an existing admin if none exists, and the targeted Alembic revision backfills one for legacy installations. The command refuses to run while any administrator exists, including a disabled one. Once the marker is present, it refuses even if that admin is later demoted. Do not delete the marker to recover access: restore a verified backup and follow a reviewed offline recovery procedure (not yet implemented). Existing installations with only viewers and no marker can create a new admin locally, but cannot promote an existing viewer with this command.
+
+## Migration and rollback
+
+Back up and test restoration first. A frozen baseline now creates the legacy schema for fresh databases. The bootstrap revision adds only `bootstrap_state` and backfills a marker for an existing administrator. Existing unversioned databases require explicit schema comparison and reviewed stamping; see `docs/deployment/MIGRATIONS.md`. The application does not automatically reconcile schema differences. Stop older API/worker instances before upgrade: old code still promotes the first registrant and could bypass the new controls.
+
+The revision's downgrade drops the marker and can re-enable bootstrap when no admin remains. Do not use it as an operational rollback; stop services and restore the pre-upgrade database backup and compatible application version instead. No users are deleted or modified by the revision. A full schema baseline and production-safe deployment remain outstanding.
+
+The optional `app.seed --admin-email EMAIL` runs only with `ENVIRONMENT=development`, uses an existing active admin, creates a clearly named demo project and no credentials. It is demo data, not evidence. Existing historical seed accounts and default passwords are not automatically changed; administrators must identify, disable or rotate them.

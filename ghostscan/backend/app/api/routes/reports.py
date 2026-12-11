@@ -27,7 +27,7 @@ def generate_report(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_analyst_or_admin),
 ):
-    project = _get_owned_project(db, project_id, current_user)
+    project = _get_owned_project(db, project_id, current_user, action="manage")
 
     if payload.format == ReportFormat.HTML:
         content = reporting.render_html_report(db, project)

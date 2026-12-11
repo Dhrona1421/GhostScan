@@ -23,19 +23,22 @@ def network_graph(project_id: int, db: Session = Depends(get_db), current_user: 
     edges: list[dict] = []
 
     domains = db.query(Domain).filter(Domain.project_id == project.id).all()
+    domain_ids = {d.id for d in domains}
     for d in domains:
         nodes.append({"id": f"domain-{d.id}", "type": "domain", "label": d.name})
-        if d.parent_domain_id:
+        if d.parent_domain_id in domain_ids:
             edges.append({"source": f"domain-{d.parent_domain_id}", "target": f"domain-{d.id}"})
 
     hosts = db.query(Host).filter(Host.project_id == project.id).all()
     for h in hosts:
         node_id = f"host-{h.id}"
         nodes.append({"id": node_id, "type": "host", "label": h.hostname or h.ip_address})
-        if h.domain_id:
+        if h.domain_id in domain_ids:
             edges.append({"source": f"domain-{h.domain_id}", "target": node_id})
 
         for tech in h.technologies:
+            if tech.project_id != project.id:
+                continue
             tech_node_id = f"tech-{tech.id}"
             if not any(n["id"] == tech_node_id for n in nodes):
                 nodes.append({"id": tech_node_id, "type": "technology", "label": tech.name})

@@ -30,12 +30,14 @@ class Project(Base):
     authorization_confirmed: Mapped[bool] = mapped_column(default=False)
     authorization_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    organization_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id"), nullable=True, index=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     owner: Mapped["User"] = relationship(back_populates="projects")
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
+    members: Mapped[list["ProjectMember"]] = relationship(cascade="all, delete-orphan")
     domains: Mapped[list["Domain"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     assets: Mapped[list["Asset"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     scan_jobs: Mapped[list["ScanJob"]] = relationship(back_populates="project", cascade="all, delete-orphan")

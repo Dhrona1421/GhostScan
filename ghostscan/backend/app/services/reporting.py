@@ -78,10 +78,19 @@ def render_json_export(db: Session, project: Project) -> str:
             }
         return str(obj)
 
+    domain_ids = {d.id for d in ctx["domains"]}
+    domains = [serialize(d) for d in ctx["domains"]]
+    hosts = [serialize(h) for h in ctx["hosts"]]
+    for domain in domains:
+        if domain["parent_domain_id"] not in domain_ids:
+            domain["parent_domain_id"] = None
+    for host in hosts:
+        if host["domain_id"] not in domain_ids:
+            host["domain_id"] = None
     payload = {
         "project": serialize(ctx["project"]),
-        "domains": [serialize(d) for d in ctx["domains"]],
-        "hosts": [serialize(h) for h in ctx["hosts"]],
+        "domains": domains,
+        "hosts": hosts,
         "technologies": [serialize(t) for t in ctx["technologies"]],
         "assets": [serialize(a) for a in ctx["assets"]],
         "summary": ctx["summary"],

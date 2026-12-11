@@ -2,26 +2,31 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_analyst_or_admin
+from app.core.deps import get_current_user, require_admin, require_analyst_or_admin
 from app.models.project import Project, ProjectNote, ProjectStatus
 from app.models.user import User
 from app.schemas.project import (
     ProjectCreate,
+    ProjectOrganizationAssignment,
+    ProjectOwnershipTransfer,
     ProjectNoteCreate,
     ProjectNoteOut,
     ProjectOut,
     ProjectUpdate,
 )
 from app.services.audit import log_activity
+from app.services.project_access import project_access_filter
+from app.services.project_organizations import AssignmentError, assign_organization
+from app.services.project_transfers import TransferError, transfer_project
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
 
-def _get_owned_project(db: Session, project_id: int, user: User) -> Project:
+def _get_owned_project(db: Session, project_id: int, user: User, action: str = "read") -> Project:
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    if project.owner_id != user.id and user.role.value != "admin":
+    if db.query(Project.id).filter(Project.id == project_id, project_access_filter(user, action)).first() is None:
         raise HTTPException(status_code=403, detail="Not authorized to access this project")
     return project
 
@@ -33,8 +38,7 @@ def list_projects(
     current_user: User = Depends(get_current_user),
 ):
     query = db.query(Project)
-    if current_user.role.value != "admin":
-        query = query.filter(Project.owner_id == current_user.id)
+    query = query.filter(project_access_filter(current_user))
     if status_filter:
         query = query.filter(Project.status == status_filter)
     return query.order_by(Project.created_at.desc()).all()
@@ -70,6 +74,29 @@ def get_project(project_id: int, db: Session = Depends(get_db), current_user: Us
     return _get_owned_project(db, project_id, current_user)
 
 
+@router.post("/{project_id}/organization", response_model=ProjectOut)
+def assign_project_organization(
+    project_id: int, payload: ProjectOrganizationAssignment,
+    db: Session = Depends(get_db), current_user: User = Depends(require_admin),
+):
+    project = _get_owned_project(db, project_id, current_user)
+    try:
+        return assign_organization(db, project, payload.organization_id, current_user)
+    except AssignmentError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/{project_id}/transfer-owner", response_model=ProjectOut)
+def transfer_project_owner(project_id: int, payload: ProjectOwnershipTransfer,
+                           db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    project = _get_owned_project(db, project_id, current_user)
+    try:
+        return transfer_project(db, project, payload.new_owner_id, payload.expected_owner_id, current_user)
+    except TransferError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.patch("/{project_id}", response_model=ProjectOut)
 def update_project(
     project_id: int,
@@ -77,7 +104,7 @@ def update_project(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_analyst_or_admin),
 ):
-    project = _get_owned_project(db, project_id, current_user)
+    project = _get_owned_project(db, project_id, current_user, action="manage")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(project, field, value)
     db.add(project)
@@ -89,7 +116,7 @@ def update_project(
 
 @router.post("/{project_id}/archive", response_model=ProjectOut)
 def archive_project(project_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_analyst_or_admin)):
-    project = _get_owned_project(db, project_id, current_user)
+    project = _get_owned_project(db, project_id, current_user, action="manage")
     project.status = ProjectStatus.ARCHIVED
     db.add(project)
     db.commit()
@@ -100,7 +127,7 @@ def archive_project(project_id: int, db: Session = Depends(get_db), current_user
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(project_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_analyst_or_admin)):
-    project = _get_owned_project(db, project_id, current_user)
+    project = _get_owned_project(db, project_id, current_user, action="manage")
     db.delete(project)
     db.commit()
     log_activity(db, current_user.id, "project.delete", detail=project.name)
@@ -114,7 +141,7 @@ def add_note(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_analyst_or_admin),
 ):
-    project = _get_owned_project(db, project_id, current_user)
+    project = _get_owned_project(db, project_id, current_user, action="edit")
     note = ProjectNote(project_id=project.id, author_id=current_user.id, content=payload.content)
     db.add(note)
     db.commit()

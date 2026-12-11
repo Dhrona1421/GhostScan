@@ -15,3 +15,7 @@ from app.models.asset import (  # noqa: F401
 )
 from app.models.scan_job import ScanJob, ScanStatus, ScanType  # noqa: F401
 from app.models.report import ActivityLog, Report, ReportFormat  # noqa: F401
+from app.models.bootstrap import BootstrapState  # noqa: F401
+from app.models.organization import Organization, OrganizationMember  # noqa: F401
+from app.models.project_member import ProjectMember  # noqa: F401
+from app.models.organization_invitation import OrganizationInvitation  # noqa: F401

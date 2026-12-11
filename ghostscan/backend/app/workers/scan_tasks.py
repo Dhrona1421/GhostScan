@@ -25,6 +25,11 @@ def _set_progress(db, job: ScanJob, progress: int, status: ScanStatus | None = N
     db.commit()
 
 
+def scan_execution_available() -> bool:
+    """Never enable legacy outbound requests without a scoped transport."""
+    return False
+
+
 @celery_app.task(bind=True, name="run_scan_job")
 def run_scan_job(self, scan_job_id: int):
     db = SessionLocal()
@@ -32,6 +37,17 @@ def run_scan_job(self, scan_job_id: int):
         job = db.get(ScanJob, scan_job_id)
         if job is None:
             return {"error": "scan job not found"}
+
+        # Fail closed for previously queued jobs too. The legacy execution
+        # path is retained for a future scoped transport, not enabled today.
+        if job.status not in (ScanStatus.QUEUED, ScanStatus.RUNNING):
+            return {"error": "job is not runnable"}
+        if not scan_execution_available():
+            job.status = ScanStatus.FAILED
+            job.error_message = "Scanning disabled pending target scope enforcement."
+            job.finished_at = datetime.now(timezone.utc)
+            db.commit()
+            return {"error": "scope enforcement unavailable"}
 
         project = db.get(Project, job.project_id)
         if project is None or not project.authorization_confirmed:

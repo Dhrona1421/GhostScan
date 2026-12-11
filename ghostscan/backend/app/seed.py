@@ -1,36 +1,32 @@
-"""
-Seed the database with an example admin user, a demo project, and sample
-recon data so the dashboard/UI look populated out of the box.
+"""Optional development-only demo fixture. Never creates accounts or credentials.
 
-Usage: python -m app.seed
+Usage: python -m app.seed --admin-email existing-admin@example.com
 """
+import argparse
+
+from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
-from app.core.security import hash_password
 from app.models.asset import Asset, AssetType, Domain, Host, RiskLevel, Technology
 from app.models.project import Project, ProjectStatus
 from app.models.scan_job import ScanJob, ScanStatus, ScanType
 from app.models.user import User, UserRole
 
 
-def seed():
+def seed(admin_email: str):
+    if settings.ENVIRONMENT.lower() != "development":
+        raise RuntimeError("Demo seeding is available only in development.")
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        if db.query(User).filter(User.email == "admin@ghostscan.local").first():
-            print("Seed data already present, skipping.")
+        admin = db.query(User).filter(User.email == admin_email, User.role == UserRole.ADMIN, User.is_active.is_(True)).first()
+        if not admin:
+            raise ValueError("An existing active administrator is required for demo ownership.")
+        if db.query(Project).filter(Project.owner_id == admin.id, Project.name == "DEMO — Acme Lab Assessment").first():
+            print("Demo project already present, skipping.")
             return
 
-        admin = User(
-            email="admin@ghostscan.local",
-            full_name="Ghost Admin",
-            hashed_password=hash_password("ChangeMe123!"),
-            role=UserRole.ADMIN,
-        )
-        db.add(admin)
-        db.flush()
-
         project = Project(
-            name="Acme Corp — Lab Assessment",
+            name="DEMO — Acme Lab Assessment",
             description="Example authorized lab environment for demo purposes.",
             status=ProjectStatus.ACTIVE,
             authorization_confirmed=True,
@@ -84,10 +80,13 @@ def seed():
         )
 
         db.commit()
-        print("Seed data created. Login with admin@ghostscan.local / ChangeMe123!")
+        print("Demo project created for the existing administrator; no accounts were created.")
     finally:
         db.close()
 
 
 if __name__ == "__main__":
-    seed()
+    parser = argparse.ArgumentParser(description="Create an explicitly labelled development demo project")
+    parser.add_argument("--admin-email", required=True)
+    args = parser.parse_args()
+    seed(args.admin_email)

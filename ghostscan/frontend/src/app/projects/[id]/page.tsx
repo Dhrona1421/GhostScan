@@ -2,37 +2,39 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
-import { Play, Globe, Server, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
+import { Globe, Server, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
 import { AuthenticatedShell } from "@/components/authenticated-shell";
+import { ProjectMembers } from "@/components/project-members";
+import { ProjectTransfer } from "@/components/project-transfer";
 import { api } from "@/lib/api";
+import { useAuthStore } from "@/lib/auth-store";
 import { Project, Domain, Host, ScanJob } from "@/lib/types";
-
-const SCAN_TYPES = [
-  { value: "dns_lookup", label: "DNS Lookup" },
-  { value: "ssl_inspection", label: "SSL Inspection" },
-  { value: "http_fingerprint", label: "HTTP Fingerprint" },
-  { value: "full_recon", label: "Full Recon" },
-];
 
 export default function ProjectDetailPage() {
   const params = useParams();
   const projectId = params?.id;
+  const user = useAuthStore((s) => s.user);
 
   const [project, setProject] = useState<Project | null>(null);
   const [domains, setDomains] = useState<Domain[]>([]);
   const [hosts, setHosts] = useState<Host[]>([]);
   const [scans, setScans] = useState<ScanJob[]>([]);
-  const [target, setTarget] = useState("");
-  const [scanType, setScanType] = useState("full_recon");
-  const [error, setError] = useState<string | null>(null);
+  const [organizations, setOrganizations] = useState<{ id: number; name: string }[]>([]);
+  const [organizationId, setOrganizationId] = useState("");
+  const [mappingError, setMappingError] = useState("");
+  const [mappingBusy, setMappingBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   function loadAll() {
     if (!projectId) return;
-    api.get(`/projects/${projectId}`).then((r) => setProject(r.data));
-    api.get(`/projects/${projectId}/domains`).then((r) => setDomains(r.data));
-    api.get(`/projects/${projectId}/hosts`).then((r) => setHosts(r.data));
-    api.get(`/projects/${projectId}/scans`).then((r) => setScans(r.data));
+    Promise.all([
+      api.get(`/projects/${projectId}`), api.get(`/projects/${projectId}/domains`),
+      api.get(`/projects/${projectId}/hosts`), api.get(`/projects/${projectId}/scans`),
+    ]).then(([p, d, h, s]) => {
+      setProject(p.data); setDomains(d.data); setHosts(h.data); setScans(s.data); setLoadError("");
+    }).catch(() => {
+      setProject(null); setLoadError("Unable to load project data. Check your permissions or connection.");
+    });
   }
 
   useEffect(() => {
@@ -42,22 +44,30 @@ export default function ProjectDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  async function launchScan(e: React.FormEvent) {
+  useEffect(() => {
+    if (user?.role !== "admin") return;
+    api.get("/organizations").then((r) => setOrganizations(r.data))
+      .catch(() => setMappingError("Could not load organizations."));
+  }, [user?.role]);
+
+  async function assignOrganization(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    if (!project || !organizationId) return;
+    const org = organizations.find((o) => o.id === Number(organizationId));
+    if (!org || !window.confirm(`Assign this project to ${org.name}? Organization reassignment is not supported.`)) return;
+    setMappingBusy(true); setMappingError("");
     try {
-      await api.post(`/projects/${projectId}/scans`, { scan_type: scanType, target });
-      setTarget("");
-      loadAll();
+      const response = await api.post(`/projects/${project.id}/organization`, { organization_id: Number(organizationId) });
+      setProject(response.data);
     } catch (err: any) {
-      setError(err?.response?.data?.detail || "Failed to launch scan");
-    }
+      setMappingError(typeof err?.response?.data?.detail === "string" ? err.response.data.detail : "Unable to assign organization.");
+    } finally { setMappingBusy(false); }
   }
 
   if (!project) {
     return (
       <AuthenticatedShell>
-        <main className="p-8 text-neon-green/50 font-mono">Loading project...</main>
+        <main className="p-8 text-neon-green/50 font-mono">{loadError || "Loading project..."}</main>
       </AuthenticatedShell>
     );
   }
@@ -72,7 +82,7 @@ export default function ProjectDetailPage() {
           </div>
           {project.authorization_confirmed ? (
             <span className="flex items-center gap-1 text-xs font-mono text-neon-green px-3 py-1.5 rounded-full border border-neon-green/30">
-              <ShieldCheck className="w-3.5 h-3.5" /> Authorized
+              <ShieldCheck className="w-3.5 h-3.5" /> Authorization attested
             </span>
           ) : (
             <span className="flex items-center gap-1 text-xs font-mono text-risk-critical px-3 py-1.5 rounded-full border border-risk-critical/30">
@@ -81,46 +91,28 @@ export default function ProjectDetailPage() {
           )}
         </div>
 
-        <motion.form
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          onSubmit={launchScan}
-          className="glass rounded-xl p-6 flex flex-col md:flex-row gap-3 md:items-end"
-        >
-          <div className="flex-1">
-            <label className="text-xs font-mono text-neon-green/60">TARGET (domain/IP in scope)</label>
-            <input
-              required
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              placeholder="lab.example.test"
-              className="mt-1 w-full bg-black/40 border border-border rounded-md px-3 py-2 text-sm text-neon-green focus:outline-none focus:border-neon-green"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-mono text-neon-green/60">SCAN TYPE</label>
-            <select
-              value={scanType}
-              onChange={(e) => setScanType(e.target.value)}
-              className="mt-1 w-full bg-black/40 border border-border rounded-md px-3 py-2 text-sm text-neon-green focus:outline-none focus:border-neon-green"
-            >
-              {SCAN_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
+        <section className="glass rounded-xl p-6 space-y-3 text-sm font-mono">
+          <h2 className="text-neon-green">Organization assignment</h2>
+          <p className="text-neon-cyan">{project.organization_id ? `Assigned organization ID: ${project.organization_id}` : "Unassigned legacy project"}. Assignment is not full tenant isolation; global administrators retain access.</p>
+          {user?.role === "admin" && project.organization_id === null && <form onSubmit={assignOrganization} className="flex flex-wrap gap-3 items-center">
+            <label htmlFor="project-organization">Assign organization</label>
+            <select id="project-organization" value={organizationId} onChange={(e) => setOrganizationId(e.target.value)} required className="bg-black border border-border rounded px-2 py-1 text-neon-green">
+              <option value="">Select an organization</option>
+              {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
             </select>
-          </div>
-          <button
-            type="submit"
-            disabled={!project.authorization_confirmed}
-            className="flex items-center gap-2 px-4 py-2 rounded-md bg-neon-cyan/10 border border-neon-cyan text-neon-cyan font-mono text-sm hover:shadow-glow-cyan transition disabled:opacity-40"
-          >
-            <Play className="w-4 h-4" />
-            Launch Scan
-          </button>
-        </motion.form>
-        {error && <p className="text-xs text-risk-critical font-mono -mt-4">{error}</p>}
+            <button disabled={mappingBusy || !organizationId} className="px-3 py-2 bg-neon-green text-black rounded disabled:opacity-40">{mappingBusy ? "Assigning…" : "Assign"}</button>
+            <p>The project owner (user #{project.owner_id}) must already be a member. Organization reassignment is not supported.</p>
+          </form>}
+          {mappingError && <p role="alert" className="text-risk-critical">{mappingError}</p>}
+        </section>
+
+        {user?.role === "admin" && project.organization_id !== null && <ProjectTransfer project={project} onTransferred={setProject} />}
+
+        <ProjectMembers projectId={project.id} organizationId={project.organization_id} isAdmin={user?.role === "admin"} />
+
+        <div role="status" className="glass rounded-xl p-6 text-sm font-mono text-neon-cyan">
+          Scanning is unavailable until target scope enforcement is implemented. Existing inventory and scan history remain available.
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="glass rounded-xl p-6">
