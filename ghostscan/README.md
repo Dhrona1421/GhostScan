@@ -1,8 +1,10 @@
+> **Security notice:** This repository is not production-ready. Scanning is disabled pending target-scope and SSRF protections; restart existing workers to apply this safeguard. Default infrastructure secrets are unsafe and tenant isolation is absent. See [implementation status](../docs/IMPLEMENTATION_STATUS.md).
+
 # GhostScan
 
 A reconnaissance dashboard for **authorized security assessments and lab environments**. GhostScan helps you discover, organize, and visualize information about assets you own or are explicitly authorized to assess — domains, subdomains, IPs, DNS records, TLS certificates, HTTP headers, and technology fingerprints.
 
-**GhostScan intentionally does not include exploit execution, credential attacks, or any functionality designed to compromise systems.** Every scan job runs only passive, standard-protocol techniques (DNS resolution, a normal TLS handshake, a normal HTTP GET), and every project requires an explicit authorization confirmation before any scan can be queued — enforced server-side, not just in the UI.
+**GhostScan intentionally does not include exploit execution, credential attacks, or any functionality designed to compromise systems.** Every scan job runs only passive, standard-protocol techniques (DNS resolution, a normal TLS handshake, a normal HTTP GET), and projects record an authorization confirmation, but it does not enforce scope. Scanning is disabled until safe scope enforcement is implemented.
 
 ---
 
@@ -10,7 +12,7 @@ A reconnaissance dashboard for **authorized security assessments and lab environ
 
 - **Landing page** — dark cyberpunk hero with neon green/cyan/purple accents, glassmorphism cards, Framer Motion entrance animations.
 - **Dashboard** — animated stat cards (Projects / Assets / Hosts / Domains), a technology bar chart and risk-level pie chart (Recharts), recent scan activity feed.
-- **Project detail** — launch a scan against an in-scope target, watch progress bars update live (polled every 4s), browse discovered domains and hosts with tagged technologies.
+- **Project detail** — browse existing domains, hosts, and scan history. New scans are disabled pending scope enforcement.
 - **Network graph** — React Flow diagram of Domain → Host → Technology relationships, pannable/zoomable with a minimap.
 - **Reports** — generate HTML / PDF / JSON / CSV exports per project and download them.
 - **Command palette** — `⌘K` / `Ctrl+K` anywhere in the authenticated app for quick navigation.
@@ -96,18 +98,23 @@ Once containers are healthy:
 - Interactive API docs (Swagger): http://localhost:8000/docs
 - Alternative API docs (ReDoc): http://localhost:8000/redoc
 
-### Seed example data (optional but recommended for a first look)
+### Initialize the administrator
+
+After the database schema exists, run this command from a trusted interactive terminal:
 
 ```bash
-docker compose exec backend python -m app.seed
+docker compose exec backend python -m app.bootstrap
 ```
 
-This creates an admin user and a demo project with sample domains/hosts/technologies so the dashboard isn't empty on first load.
+Enter the administrator's email, name and password at the prompts. No password is supplied on the command line. Setup is blocked once initialized or when an existing administrator is present; existing accounts are not promoted. Registration through the UI always creates a viewer. Existing installations retain their users and projects. See the [bootstrap and migration notes](../docs/architecture/ADMIN_BOOTSTRAP.md) before upgrading.
 
-- **Email:** `admin@ghostscan.local`
-- **Password:** `ChangeMe123!`
+For development only, an explicitly labelled example project can be created under an **existing** administrator:
 
-> The very first account you register through the UI (or `/api/v1/auth/register`) also automatically becomes an admin — every account after that defaults to `viewer` and must be promoted by an admin via `PATCH /api/v1/users/{id}/role`.
+```bash
+docker compose exec backend python -m app.seed --admin-email YOUR_EXISTING_ADMIN_EMAIL
+```
+
+The seed command does not create any account or password. Never use demo data as assessment evidence.
 
 ---
 
@@ -147,6 +154,8 @@ The tests use an in-memory SQLite database via fixtures in `app/tests/conftest.p
 
 ## Database Schema (high level)
 
+See the migration guide in `docs/deployment/MIGRATIONS.md` at repository root. Production mode validates settings but is not production-ready; tenant isolation is not implemented.
+
 - **users** — email, hashed password, role (admin/analyst/viewer), active flag
 - **projects** — name, description, status (active/archived/completed), `authorization_confirmed` flag + note, owner
 - **project_notes**, **screenshots** — freeform notes and uploaded screenshots per project
@@ -158,12 +167,11 @@ The tests use an in-memory SQLite database via fixtures in `app/tests/conftest.p
 - **reports** — generated report metadata + file path (HTML/PDF/JSON/CSV)
 - **activity_logs** — append-only audit trail of user actions (login, project create/delete, scan queued, report generated, ...)
 
-All tables are created automatically on backend startup for local/dev convenience (`Base.metadata.create_all()`). For a real deployment, generate and run Alembic migrations instead:
+Development startup still creates missing tables with `Base.metadata.create_all()`; this is not a schema upgrade mechanism. For a new database, apply migrations before starting. Existing databases require the reviewed adoption procedure in the migration guide:
 
 ```bash
 cd backend
-alembic revision --autogenerate -m "init"
-alembic upgrade head
+alembic upgrade head  # fresh database; see migration guide for existing databases
 ```
 
 ---
@@ -195,7 +203,7 @@ Full interactive documentation is auto-generated by FastAPI at `/docs` and `/red
 - Rate limiting via `slowapi` (default 100 req/min, configurable).
 - Security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
 - Append-only audit log for logins, project changes, scan jobs, and report generation.
-- **Authorization gating is enforced in the backend**, not just the UI: `POST /projects` requires `authorization_confirmed: true`, and the Celery scan task re-checks the owning project's authorization flag before running anything — a scan cannot be triggered by bypassing the frontend.
+- **Authorization gating is enforced in the backend**, not just the UI: `POST /projects` requires `authorization_confirmed: true`, but that is not scope enforcement. The API and updated worker refuse scan execution pending a safe scope engine.
 - Recon logic (`app/services/recon.py`) is deliberately limited to passive/standard-protocol operations: DNS lookups, a normal TLS handshake to read the presented certificate, and a normal HTTP GET to read response headers. There is no port sweep, brute force, or exploit logic anywhere in the codebase.
 
 ---
@@ -205,7 +213,7 @@ Full interactive documentation is auto-generated by FastAPI at `/docs` and `/red
 This is a real, working full-stack application, not a mockup — but given the scope of the original spec, a few items are intentionally simpler than a multi-week production build would be, and are good next extensions:
 
 - **Technology fingerprinting** uses a small illustrative signature set based on response headers (`detect_technologies` in `recon.py`). A production version would plug in a fuller signature database (e.g. Wappalyzer-style rules).
-- **Subdomain enumeration** (`ScanType.SUBDOMAIN_ENUM`) is modeled in the schema/enum but not yet wired to a concrete passive source (e.g. certificate transparency logs) — the `run_scan_job` task currently implements DNS lookup, SSL inspection, HTTP fingerprint, and combines them under "Full Recon."
+- **Subdomain enumeration** (`ScanType.SUBDOMAIN_ENUM`) is modeled in the schema/enum but not yet wired to a concrete passive source (e.g. certificate transparency logs) — the legacy `run_scan_job` task contains DNS lookup, SSL inspection, and HTTP fingerprint code, but execution is disabled pending scope enforcement.
 - **Domain relationship / technology graphs** beyond the network graph, and the discovery **timeline UI**, have working API endpoints (`/graph/network`, `/graph/timeline`) but only the network graph has a dedicated frontend page — timeline/tech-graph views are a straightforward addition using the same endpoints.
 - **Notifications center** has a placeholder icon in the sidebar; there's no backend-driven notification stream yet (the `activity_logs` table is the natural backing store to wire up).
 - **Screenshot upload** has a model (`Screenshot`) but no upload endpoint/UI yet.

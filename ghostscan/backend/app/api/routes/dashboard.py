@@ -12,14 +12,14 @@ from app.models.scan_job import ScanJob
 from app.models.user import User
 from app.schemas.report import DashboardStats
 from app.schemas.scan_job import ScanJobOut
+from app.services.project_access import project_access_filter
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 
 def _scoped_project_ids(db: Session, user: User) -> list[int]:
     query = db.query(Project.id)
-    if user.role.value != "admin":
-        query = query.filter(Project.owner_id == user.id)
+    query = query.filter(project_access_filter(user))
     return [row[0] for row in query.all()]
 
 

@@ -41,6 +41,7 @@ export default function RegisterPage() {
           <Ghost className="w-6 h-6" />
           <span className="font-mono tracking-widest">GHOSTSCAN</span>
         </div>
+        <p className="text-xs text-neon-green/60 mb-4">New accounts have viewer access. An administrator must grant additional permissions.</p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="text-xs text-neon-green/60 font-mono">FULL NAME</label>

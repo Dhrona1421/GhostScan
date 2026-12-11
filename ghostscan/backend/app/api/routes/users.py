@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin
 from app.models.user import User, UserRole
+from app.models.report import ActivityLog
 from app.schemas.user import UserOut, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -34,7 +35,10 @@ def update_user_role(
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    previous_role = user.role
     user.role = role
+    db.add(ActivityLog(user_id=current_user.id, action="user.role_changed",
+                       detail=f"user_id={user.id} role={previous_role.value}->{role.value}"))
     db.add(user)
     db.commit()
     db.refresh(user)

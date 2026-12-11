@@ -3,13 +3,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from app.api import api_router
 from app.core.config import settings
-from app.core.database import Base, engine
+from app.core.database import Base, engine, SessionLocal
+from app.models.bootstrap import BootstrapState
+from app.models.user import User, UserRole
+from sqlalchemy.exc import IntegrityError
 
 limiter = Limiter(key_func=get_remote_address, default_limits=[settings.RATE_LIMIT_DEFAULT])
 
@@ -18,7 +23,19 @@ limiter = Limiter(key_func=get_remote_address, default_limits=[settings.RATE_LIM
 async def lifespan(app: FastAPI):
     # In production, use Alembic migrations instead of create_all(). This
     # keeps local/dev spins zero-config.
-    Base.metadata.create_all(bind=engine)
+    if settings.ENVIRONMENT != "production":
+        Base.metadata.create_all(bind=engine)
+    # Preserve the one-time setup invariant on pre-existing installations.
+    # Competing startup processes are serialized by the marker primary key.
+    with SessionLocal(bind=engine) as db:
+        if db.get(BootstrapState, 1) is None:
+            admin = db.query(User).filter(User.role == UserRole.ADMIN).order_by(User.id).first()
+            if admin is not None:
+                db.add(BootstrapState(id=1, administrator_id=admin.id))
+                try:
+                    db.commit()
+                except IntegrityError:
+                    db.rollback()
     yield
 
 
@@ -52,6 +69,14 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_handler(request: Request, exc: RequestValidationError):
+    # FastAPI normally echoes rejected input. Never reflect an invitation code.
+    if request.url.path == f"{settings.API_V1_PREFIX}/organization-invitations/accept":
+        return JSONResponse(status_code=422, content={"detail": "Invalid invitation request"}, headers={"Cache-Control": "no-store"})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.exception_handler(ValueError)

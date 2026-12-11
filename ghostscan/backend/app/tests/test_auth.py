@@ -1,10 +1,10 @@
-def test_register_first_user_becomes_admin(client):
+def test_register_first_user_is_viewer(client):
     resp = client.post(
         "/api/v1/auth/register",
         json={"email": "admin@example.com", "full_name": "Admin", "password": "SuperSecret1"},
     )
     assert resp.status_code == 201
-    assert resp.json()["role"] == "admin"
+    assert resp.json()["role"] == "viewer"
 
 
 def test_login_and_me(client):

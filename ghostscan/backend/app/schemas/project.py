@@ -35,6 +35,7 @@ class ProjectOut(BaseModel):
     authorization_confirmed: bool
     authorization_note: str | None
     owner_id: int
+    organization_id: int | None
     created_at: datetime
     updated_at: datetime
 
@@ -51,3 +52,12 @@ class ProjectNoteOut(BaseModel):
     author_id: int
     content: str
     created_at: datetime
+
+
+class ProjectOrganizationAssignment(BaseModel):
+    organization_id: int = Field(gt=0)
+
+
+class ProjectOwnershipTransfer(BaseModel):
+    new_owner_id: int = Field(gt=0)
+    expected_owner_id: int = Field(gt=0)

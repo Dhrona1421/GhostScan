@@ -6,6 +6,7 @@ export interface Project {
   authorization_confirmed: boolean;
   authorization_note: string | null;
   owner_id: number;
+  organization_id: number | null;
   created_at: string;
   updated_at: string;
 }
