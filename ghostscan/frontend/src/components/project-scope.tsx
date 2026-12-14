@@ -64,7 +64,7 @@ export function ProjectScopeManager({ projectId, canManage }: ProjectScopeManage
       setExpiresAt("");
       setConfirmed(false);
       await loadScopes();
-      setMessage("Exact-host authorization scope recorded. Scanning remains disabled.");
+      setMessage("Exact-host scope recorded as an operator attestation. Scan submissions remain disabled pending independent security review.");
     } catch (cause: unknown) {
       setError(getApiErrorMessage(cause, "Could not record this scope. Check authorization, project access, hostname, and expiry."));
     } finally {
@@ -220,7 +220,7 @@ export function ProjectScopeManager({ projectId, canManage }: ProjectScopeManage
       </div>
 
       <div role="note" className="rounded-lg border border-risk-critical/20 bg-risk-critical/5 px-4 py-3 text-xs text-risk-critical/90">
-        Scanning stays disabled. A separate pinned transport has synthetic unit tests but is not integrated with the worker, independently reviewed, or tested against controlled live services. Process-local limits are not distributed, and there is no egress firewall. Do not treat this registry as proof of authorization or as permission to scan.
+        New scan submissions and worker execution are disabled pending independent security review. The downstream worker code is limited to bounded exact-host DNS/TLS/HTTP metadata and checks live scope, cancellation and deadlines, but its synthetic tests are not production verification. Limits are process-local, there is no egress firewall, and this registry is not proof of authorization or permission to assess a host.
       </div>
     </section>
   );

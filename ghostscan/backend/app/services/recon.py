@@ -1,10 +1,10 @@
-"""Scope-aware, passive reconnaissance observations.
+"""Compatibility wrappers for scope-aware passive observations.
 
 All outbound operations require a current project-scope validator and delegate
 DNS, TLS and HTTP handling to :mod:`app.services.safe_transport`. There is no
 fallback to unpinned sockets, environment proxies, or automatic redirects.
-These helpers are intentionally unreachable from scan jobs while the worker
-release gate remains closed.
+The worker currently calls ``ScopeAwareTransport`` directly so it can pass its
+live cancellation and job-deadline checks through the full observation path.
 """
 from __future__ import annotations
 

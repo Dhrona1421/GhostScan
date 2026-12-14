@@ -1,9 +1,9 @@
 """Fail-closed, exact-host project scope primitives.
 
-This module validates and looks up stored authorization scope only. A separate
-pinned transport implementation exists, but it is not connected to the scan
-worker; outbound scans remain unavailable pending integration and security
-review.
+This module validates and looks up stored authorization scope only. The
+pinned transport is integrated into the bounded worker implementation, but a
+shared hard-closed gate blocks API submissions and worker execution pending
+independent security review.
 """
 from __future__ import annotations
 

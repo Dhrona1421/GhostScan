@@ -1,13 +1,15 @@
 """Fail-closed outbound transport for explicitly scoped passive observations.
 
 This module does not discover targets from arbitrary input. Callers must supply
-an active-scope validator (normally backed by the worker's database session).
+an active-scope validator (normally backed by current worker database state).
 Each DNS answer is checked before use, and HTTP connections are pinned to those
 validated IP literals while retaining the hostname for the Host header, SNI,
 and certificate verification. Environment proxy settings are never used.
 
-The worker/API gate intentionally remains disabled until this implementation
-and its operational controls have completed independent security review.
+The transport is limited to bounded DNS, TLS and HTTP metadata observations;
+it does not perform port discovery, vulnerability probes, or exploitation. The
+worker integration does not replace independent review, egress isolation, or
+cluster-wide operational controls.
 """
 from __future__ import annotations
 
@@ -90,7 +92,16 @@ _PUBLIC_RESPONSE_HEADERS = {
     "permissions-policy",
 }
 ScopeValidator = Callable[[str], bool]
+OperationCheck = Callable[[], None]
 _OUTBOUND_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_OBSERVATIONS_PER_PROCESS)
+
+
+def _bounded_deadline(max_seconds: float, parent_deadline: float | None = None) -> float:
+    """Return a monotonic deadline capped by both operation and job budgets."""
+    local_deadline = time.monotonic() + max_seconds
+    return min(local_deadline, parent_deadline) if parent_deadline is not None else local_deadline
+
+
 _RATE_LOCK = threading.Lock()
 _RATE_LOCK_BUCKETS = tuple(threading.Lock() for _ in range(256))
 _NEXT_REQUEST_BY_HOST: dict[str, float] = {}
@@ -134,7 +145,12 @@ def _wait_for_host_rate_limit(hostname: str, deadline: float | None = None) -> N
 
 
 @contextmanager
-def _outbound_request(hostname: str, deadline: float | None = None):
+def _outbound_request(
+    hostname: str,
+    deadline: float | None = None,
+    *,
+    check_callback: OperationCheck | None = None,
+):
     """Serialize per-host starts and apply spacing in an observation slot."""
     # A fixed lock-bucket table avoids unbounded per-host lock allocation. Hash
     # collisions only make unrelated hosts more conservative; they do not relax
@@ -148,6 +164,8 @@ def _outbound_request(hostname: str, deadline: float | None = None):
         raise OutboundDenied("Per-host outbound request rate limit queue is full.")
     try:
         _wait_for_host_rate_limit(hostname, deadline)
+        if check_callback is not None:
+            check_callback()
         yield
     finally:
         lock.release()
@@ -265,6 +283,7 @@ def resolve_public_target(
     resolver: Any | None = None,
     *,
     deadline: float | None = None,
+    check_callback: OperationCheck | None = None,
 ) -> DNSObservation:
     """Resolve supported DNS records and reject partial or unsafe A/AAAA data.
 
@@ -278,14 +297,19 @@ def resolve_public_target(
         raise OutboundDenied("Target must be a canonical fully qualified DNS hostname.") from exc
 
     resolver = resolver or dns.resolver.Resolver()
-    deadline = deadline or (time.monotonic() + DNS_OBSERVATION_TIMEOUT_SECONDS)
+    if deadline is None:
+        deadline = time.monotonic() + DNS_OBSERVATION_TIMEOUT_SECONDS
     records: dict[str, list[str]] = {}
     query_errors: dict[str, str] = {}
     ttls: dict[str, int] = {}
     validated_addresses: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
 
     for record_type in DNS_RECORD_TYPES:
+        if check_callback is not None:
+            check_callback()
         values, ttl, error = _query_dns(resolver, canonical, record_type, deadline)
+        if check_callback is not None:
+            check_callback()
         records[record_type] = values
         if ttl is not None:
             ttls[record_type] = ttl
@@ -345,15 +369,27 @@ class _CapturedNetworkStream:
             raise error("Outbound observation deadline exceeded.")
         return remaining if timeout is None else min(timeout, remaining)
 
+    def _assert_current_scope(self, message: str) -> None:
+        if not self._backend.scope_validator(self._backend.hostname):
+            raise OutboundDenied(message)
+
     def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        self._assert_current_scope("Project authorization scope expired during the response.")
         return self._stream.read(max_bytes, timeout=self._remaining(timeout))
 
     def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        self._assert_current_scope("Project authorization scope expired before a network write.")
         return self._stream.write(buffer, timeout=self._remaining(timeout))
 
     def start_tls(self, *args: Any, **kwargs: Any) -> Any:
+        self._assert_current_scope("Project authorization scope expired before TLS negotiation.")
         kwargs["timeout"] = self._remaining(kwargs.get("timeout"), connecting=True)
         tls_stream = self._stream.start_tls(*args, **kwargs)
+        try:
+            self._assert_current_scope("Project authorization scope expired before the HTTP request.")
+        except Exception:
+            tls_stream.close()
+            raise
         self._backend.last_tls_stream = tls_stream
         return _CapturedNetworkStream(tls_stream, self._backend)
 
@@ -761,11 +797,18 @@ def _permitted_url(url: str) -> tuple[str, str, int, str]:
         raise OutboundDenied("HTTP URL is not an allowed public web origin.") from exc
 
 
-def _bounded_body(response: httpx.Response, limit: int = MAX_HTTP_RESPONSE_BYTES) -> tuple[bytes, bool]:
+def _bounded_body(
+    response: httpx.Response,
+    limit: int = MAX_HTTP_RESPONSE_BYTES,
+    *,
+    check_callback: OperationCheck | None = None,
+) -> tuple[bytes, bool]:
     body = bytearray()
     truncated = False
     try:
         for chunk in response.iter_raw(chunk_size=8192):
+            if check_callback is not None:
+                check_callback()
             if not chunk:
                 continue
             remaining = limit - len(body)
@@ -851,6 +894,7 @@ class ScopeAwareTransport:
         *,
         resolver: Any | None = None,
         network_backend: Any | None = None,
+        operation_check: OperationCheck | None = None,
     ) -> None:
         if not callable(scope_validator):
             raise ValueError("A current project-scope validator is required.")
@@ -861,46 +905,72 @@ class ScopeAwareTransport:
         self._scope_validator = scope_validator
         self._resolver = resolver
         self._test_orchestration_backend = network_backend
+        self._operation_check = operation_check
         self._assert_active_scope(self.authorized_hostname)
+
+    def _check_operation(self) -> None:
+        if self._operation_check is not None:
+            self._operation_check()
+
+    def _validate_current_scope(self, hostname: str) -> bool:
+        try:
+            canonical = canonicalize_hostname(hostname)
+        except InvalidScopeHostname:
+            return False
+        self._check_operation()
+        try:
+            active = bool(self._scope_validator(canonical))
+        except OutboundDenied:
+            raise
+        except Exception as exc:
+            raise OutboundDenied("Could not verify current project authorization scope.") from exc
+        self._check_operation()
+        return active
 
     def _assert_active_scope(self, hostname: str) -> str:
         try:
             canonical = canonicalize_hostname(hostname)
         except InvalidScopeHostname as exc:
             raise OutboundDenied("Target is not a permitted fully qualified hostname.") from exc
-        try:
-            active = bool(self._scope_validator(canonical))
-        except Exception as exc:
-            raise OutboundDenied("Could not verify current project authorization scope.") from exc
-        if not active:
+        if not self._validate_current_scope(canonical):
             raise OutboundDenied("Target is not covered by active exact-host project scope.")
         return canonical
 
     def _resolve_scoped(self, hostname: str, *, deadline: float) -> DNSObservation:
         target = self._assert_active_scope(hostname)
         # Internal redirect targets must be actively scoped too. No target may
-        # be inferred from DNS, HTTP content, or a user-controlled redirect.
-        # Recheck after the bounded resolver operation so a concurrent scope
-        # revocation discards observations before any later connection/persist.
-        resolved = resolve_public_target(target, self._resolver, deadline=deadline)
+        # be inferred from DNS, HTTP content, or user-controlled response data.
+        # Recheck before and after each bounded DNS query so a scope revocation
+        # or cancellation cannot carry on to a later network operation.
+        dns_deadline = _bounded_deadline(DNS_OBSERVATION_TIMEOUT_SECONDS, deadline)
+        resolved = resolve_public_target(
+            target,
+            self._resolver,
+            deadline=dns_deadline,
+            check_callback=lambda: self._assert_active_scope(target),
+        )
         self._assert_active_scope(target)
         return resolved
 
     def resolve(self, hostname: str | None = None, *, deadline: float | None = None) -> DNSObservation:
         target = self._assert_active_scope(hostname or self.authorized_hostname)
-        observation_deadline = deadline or (time.monotonic() + DNS_OBSERVATION_TIMEOUT_SECONDS)
+        observation_deadline = _bounded_deadline(DNS_OBSERVATION_TIMEOUT_SECONDS, deadline)
         with _outbound_slot(observation_deadline):
             return self._resolve_scoped(target, deadline=observation_deadline)
 
-    def resolve_dns_records(self) -> DNSObservation:
-        return self.resolve(self.authorized_hostname)
+    def resolve_dns_records(self, *, deadline: float | None = None) -> DNSObservation:
+        return self.resolve(self.authorized_hostname, deadline=deadline)
 
-    def inspect_tls(self) -> dict[str, Any]:
+    def inspect_tls(self, *, deadline: float | None = None) -> dict[str, Any]:
         hostname = self._assert_active_scope(self.authorized_hostname)
-        deadline = time.monotonic() + TLS_OBSERVATION_TIMEOUT_SECONDS
+        deadline = _bounded_deadline(TLS_OBSERVATION_TIMEOUT_SECONDS, deadline)
         with _outbound_slot(deadline):
             resolved = self._resolve_scoped(hostname, deadline=deadline)
-            with _outbound_request(hostname, deadline):
+            with _outbound_request(
+                hostname,
+                deadline,
+                check_callback=lambda: self._assert_active_scope(hostname),
+            ):
                 return self._inspect_tls_resolved(hostname, resolved, deadline)
 
     def _inspect_tls_resolved(self, hostname: str, resolved: DNSObservation, deadline: float) -> dict[str, Any]:
@@ -914,6 +984,7 @@ class ScopeAwareTransport:
             try:
                 raw = base_backend.connect_tcp(address, 443, timeout=min(remaining, CONNECT_TIMEOUT_SECONDS))
                 try:
+                    self._assert_active_scope(hostname)
                     handshake_remaining = deadline - time.monotonic()
                     if handshake_remaining <= 0:
                         last_error = "tls_handshake_deadline_exceeded"
@@ -942,6 +1013,7 @@ class ScopeAwareTransport:
                             timeout=min(verify_connect_timeout, CONNECT_TIMEOUT_SECONDS),
                         )
                         try:
+                            self._assert_active_scope(hostname)
                             verify_handshake_timeout = deadline - time.monotonic()
                             if verify_handshake_timeout <= 0:
                                 raise httpcore.ConnectTimeout("TLS validation deadline exceeded.")
@@ -967,9 +1039,9 @@ class ScopeAwareTransport:
                 last_error = "tls_handshake_failed"
         return {"hostname": hostname, "error": last_error, "observed_at": datetime.now(timezone.utc).isoformat()}
 
-    def fetch_http_metadata(self) -> dict[str, Any]:
+    def fetch_http_metadata(self, *, deadline: float | None = None) -> dict[str, Any]:
         hostname = self._assert_active_scope(self.authorized_hostname)
-        deadline = time.monotonic() + HTTP_OBSERVATION_TIMEOUT_SECONDS
+        deadline = _bounded_deadline(HTTP_OBSERVATION_TIMEOUT_SECONDS, deadline)
         with _outbound_slot(deadline):
             return self._fetch_http_metadata_in_slot(hostname, deadline)
 
@@ -1008,7 +1080,7 @@ class ScopeAwareTransport:
             transport = _PinnedHTTPTransport(
                 hostname,
                 resolved.addresses,
-                self._scope_validator,
+                self._validate_current_scope,
                 ssl_context=_ssl_context(verify=True),
                 base_backend=self._test_orchestration_backend,
                 deadline=deadline,
@@ -1034,7 +1106,11 @@ class ScopeAwareTransport:
                         "Connection": "close",
                     },
                 ) as client:
-                    with _outbound_request(hostname, deadline), client.stream("GET", normalized_url) as response:
+                    with _outbound_request(
+                        hostname,
+                        deadline,
+                        check_callback=lambda: self._assert_active_scope(hostname),
+                    ), client.stream("GET", normalized_url) as response:
                         self._assert_active_scope(hostname)
                         safe_headers = _safe_headers(response.headers)
                         tls_metadata = _certificate_metadata(
@@ -1045,7 +1121,10 @@ class ScopeAwareTransport:
                         if tls_metadata is not None:
                             tls_metadata["hostname"] = hostname
                         content_type = response.headers.get("content-type")
-                        body, body_truncated = _bounded_body(response)
+                        body, body_truncated = _bounded_body(
+                            response,
+                            check_callback=lambda: self._assert_active_scope(hostname),
+                        )
                         self._assert_active_scope(hostname)
                         html, technologies = _title_and_technologies(body, content_type, safe_headers)
                         security_headers = {key: safe_headers[key] for key in SECURITY_HEADER_NAMES if key in safe_headers}
@@ -1053,7 +1132,7 @@ class ScopeAwareTransport:
                         redirect_info: dict[str, Any] | None = None
                         location = response.headers.get("location")
                         if response.status_code in REDIRECT_STATUSES and location is not None:
-                            next_url, redirect_info = _redirect_decision(normalized_url, location, self._scope_validator)
+                            next_url, redirect_info = _redirect_decision(normalized_url, location, self._validate_current_scope)
                             redirect_info["status_code"] = response.status_code
                             redirect_history.append(redirect_info)
                             if next_url and hop < MAX_HTTP_REDIRECTS:
@@ -1071,6 +1150,8 @@ class ScopeAwareTransport:
                             "headers": safe_headers,
                             "content_type": safe_headers.get("content-type"),
                             "web_server": safe_headers.get("server"),
+                            "connected_hostname": hostname,
+                            "peer_ip": backend.last_peer_ip,
                             "page_title": html["page_title"],
                             "html_metadata": {
                                 "generator": html["generator"],

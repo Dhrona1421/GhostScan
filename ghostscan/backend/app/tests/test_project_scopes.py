@@ -248,7 +248,7 @@ def test_scope_is_project_access_controlled(client, db_session):
     ).status_code == 403
 
 
-def test_scans_require_active_exact_scope_and_remain_disabled(client, db_session):
+def test_scans_require_active_exact_scope_and_remain_fail_closed(client, db_session):
     headers = _admin_headers(client, db_session)
     project_id = _create_project(client, headers)
 
@@ -279,8 +279,11 @@ def test_scans_require_active_exact_scope_and_remain_disabled(client, db_session
         json={"scan_type": "full_recon", "target": "APP.Example.COM."},
     )
     assert in_scope.status_code == 503
+    assert in_scope.json()["detail"].startswith("Scan submissions are disabled")
+    assert "No scan job was created" in in_scope.json()["detail"]
     assert db_session.query(ScanJob).count() == 0
     assert db_session.query(ActivityLog).filter_by(action="scan.denied").count() == 3
+    assert db_session.query(ActivityLog).filter_by(action="scan.queued").count() == 0
 
 
 def test_expired_scope_is_not_active(client, db_session):
