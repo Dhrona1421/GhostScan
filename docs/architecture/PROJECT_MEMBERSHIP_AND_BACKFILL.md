@@ -1,12 +1,12 @@
 # Project membership and reviewed backfill
 
-This is **not tenant isolation**. Global administrators retain platform-wide access, unassigned projects remain available to their owners, and worker jobs remain disabled. Do not host mutually untrusted organizations.
+This is **not tenant isolation**. Global administrators retain platform-wide access and unassigned projects remain available to their owners. Bounded scoped DNS/TLS/HTTP worker code exists, but API submissions and worker execution remain disabled pending independent security review. Do not host mutually untrusted organizations.
 
 ## Sharing an assigned project
 
 A global administrator can add or revoke project viewer/editor memberships on the project page or through `GET/POST /api/v1/projects/{id}/members` and `DELETE /api/v1/projects/{id}/members/{member_id}`. Assign the project to an organization first. The target must be an active, non-owner member of that organization. Editors must also have a global analyst/admin role. Owners are implicit and cannot be removed using this API. Actions are audited in the same transaction.
 
-Readers and editors can read the project and its inventory, notes, graphs, reports and scan history. Editors with global analyst/admin permission can edit inventory and notes and cancel jobs; scans remain disabled. Project settings, archive/delete and report generation remain owner/admin-only. Every non-admin must still belong to the project's organization; losing organization membership removes access even when a project membership remains. Global admins bypass this membership check. Organization owners may remove ordinary members within their organization; platform administrators manage role changes and project sharing. See `ORGANIZATION_ADMINISTRATION.md`.
+Readers and editors can read the project and its inventory, notes, graphs, reports and scan history. Editors with global analyst/admin permission can edit inventory and notes and cancel pre-existing jobs; new scan submissions and worker execution are disabled pending independent security review. Port discovery and vulnerability probing remain out of scope. Project settings, archive/delete and report generation remain owner/admin-only. Every non-admin must still belong to the project's organization; losing organization membership removes access even when a project membership remains. Global admins bypass this membership check. Organization owners may remove ordinary members within their organization; platform administrators manage role changes and project sharing. See `ORGANIZATION_ADMINISTRATION.md`.
 
 ## Local reviewed backfill
 

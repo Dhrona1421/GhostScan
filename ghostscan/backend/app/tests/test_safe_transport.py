@@ -249,6 +249,64 @@ def test_scope_is_checked_before_dns_and_failure_is_closed():
     assert resolver.calls == []
 
 
+def test_scope_revocation_between_dns_queries_stops_resolution():
+    active = True
+
+    class RevokingDNSResolver(FakeResolver):
+        def resolve(self, hostname, record_type, **kwargs):
+            nonlocal active
+            answer = super().resolve(hostname, record_type, **kwargs)
+            if record_type == "A":
+                active = False
+            return answer
+
+    resolver = RevokingDNSResolver({"A": ["8.8.8.8"], "AAAA": []})
+    transport = ScopeAwareTransport(
+        "example.com",
+        lambda hostname: hostname == "example.com" and active,
+        resolver=resolver,
+    )
+
+    with pytest.raises(OutboundDenied):
+        transport.resolve_dns_records()
+
+    assert [call[1] for call in resolver.calls] == ["A"]
+
+
+def test_cancellation_check_runs_between_dns_requests():
+    resolver = _resolver()
+
+    def stop_after_first_dns_request():
+        if resolver.calls:
+            raise OutboundDenied("test cancellation")
+
+    transport = ScopeAwareTransport(
+        "example.com",
+        lambda hostname: hostname == "example.com",
+        resolver=resolver,
+        operation_check=stop_after_first_dns_request,
+    )
+
+    with pytest.raises(OutboundDenied, match="test cancellation"):
+        transport.resolve_dns_records()
+
+    assert [call[1] for call in resolver.calls] == ["A"]
+
+
+def test_parent_deadline_prevents_dns_when_already_expired():
+    resolver = _resolver()
+    transport = ScopeAwareTransport(
+        "example.com",
+        lambda hostname: hostname == "example.com",
+        resolver=resolver,
+    )
+
+    with pytest.raises(OutboundDenied):
+        transport.resolve_dns_records(deadline=time.monotonic() - 1)
+
+    assert resolver.calls == []
+
+
 def test_out_of_scope_redirect_is_not_followed_or_persisted_verbatim():
     response = (
         b"HTTP/1.1 302 Found\r\n"
@@ -324,15 +382,19 @@ def test_scope_revocation_during_connection_discards_the_http_observation():
             active = False
             return stream
 
+    backend = RevokingBackend([response])
     transport = ScopeAwareTransport(
         "example.com",
         lambda hostname: hostname == "example.com" and active,
         resolver=_resolver(),
-        network_backend=RevokingBackend([response]),
+        network_backend=backend,
     )
 
     with pytest.raises(OutboundDenied):
         transport.fetch_http_metadata()
+
+    assert len(backend.connections) == 1
+    assert backend.connections[0]["stream"].written == b""
 
 
 def test_dns_rebinding_after_resolution_cannot_change_the_pinned_connection():

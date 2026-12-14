@@ -1,6 +1,6 @@
 # GhostScan
 
-> **Status: not production-ready.** GhostScan is an in-progress authorized-asset inventory workspace. Outbound scanning remains disabled by the API and Celery worker. A project authorization checkbox and exact-host authorization reference are operator attestations, not independently verified evidence. The new pinned transport has synthetic unit tests but is not wired into scan execution or independently reviewed. Do not enable scans or deploy this as a mutually untrusted multi-tenant service.
+> **Status: not production-ready.** GhostScan is an in-progress authorized-asset inventory workspace. Scan submissions and worker execution are hard-disabled pending independent security review: the API creates no job, and the worker rejects queued tasks before claim or transport construction. Bounded exact-host DNS/TLS/HTTP worker and transport code exists but has only synthetic test coverage; no target scan or real worker job has been run. Port discovery and vulnerability probes remain out of scope. A project authorization checkbox and exact-host authorization reference are operator attestations, not independently verified evidence. Do not deploy this as a mutually untrusted multi-tenant service.
 
 The canonical repository guide is [`../README.md`](../README.md). See the [implementation status](../docs/IMPLEMENTATION_STATUS.md), [feature inventory](../docs/architecture/FEATURE_INVENTORY.md), [threat model](../docs/architecture/THREAT_MODEL.md), and [production configuration requirements](../docs/deployment/PRODUCTION_CONFIGURATION.md) for precise implemented/tested/incomplete distinctions.
 
@@ -11,7 +11,8 @@ The canonical repository guide is [`../README.md`](../README.md). See the [imple
 - Database-backed project/dashboard aggregates and a bounded graph of stored relationships only.
 - Inventory-only HTML, PDF, JSON and CSV reporting code with path confinement and CSV formula escaping. PDF/runtime behavior is not fully verified.
 - A dark/light responsive workspace for existing projects, inventory, graph, reports and settings.
-- An isolated passive transport implementation that validates DNS answers, pins outbound HTTP/TLS to checked IPs, uses original hostnames for Host/SNI, bounds response capture and rejects unscoped redirects. It has controlled unit tests, but no API/worker integration and no live scan workflow.
+- Project detail displays scan history and can cancel pre-existing queued/running rows. New submissions are disabled by both the API and worker gates; the API returns 503 without creating a job.
+- A bounded exact-host DNS/TLS/HTTP worker and pinned transport implementation that uses no legacy direct-network helpers. Its downstream lifecycle tests use fake transports and a test-only gate override; execution remains disabled pending independent review.
 
 The UI and API do not currently provide findings, vulnerability scoring, notifications/webhooks, passive CT subdomain discovery, persisted asset-change history, historical comparison, bulk import, production-grade tenant isolation or browser E2E.
 
@@ -80,7 +81,7 @@ The backend suite uses SQLite fixtures; passing it does not establish PostgreSQL
 
 ## API and data boundaries
 
-All API routes are under `/api/v1`. Existing route groups include authentication, users, projects, organizations/members/invitations, exact-host scope, inventory, scan history, graph/timeline, reports, dashboard and admin activity. `POST /projects/{id}/scans` validates exact scope and currently returns 503 for an in-scope request; it does not create or enqueue a job. A project scope only records an operator assertion and never authorizes network execution by itself.
+All API routes are under `/api/v1`. Existing route groups include authentication, users, projects, organizations/members/invitations, exact-host scope, inventory, scan history, graph/timeline, reports, dashboard and admin activity. `POST /projects/{id}/scans` returns 503 for supported, in-scope requests pending independent security review; it creates no job and cannot enqueue to Celery. The worker independently rejects queued tasks before claiming or constructing the transport. Project authorization and exact active-host scope are still checked first, and discovered hostnames do not gain authorization. The bounded worker implementation remains behind the hard-closed gate; no port discovery or vulnerability probing is integrated.
 
 `Host.risk_level` and `Asset.risk_level` are inventory labels. There is no persisted Finding/Evidence model. Graph edges are derived from stored associations; timeline entries are first-seen timestamps rather than property-change history. Reports summarize inventory and must not be represented as validated vulnerability assessments.
 

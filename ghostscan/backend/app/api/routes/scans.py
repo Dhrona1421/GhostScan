@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -9,6 +11,7 @@ from app.models.report import ActivityLog
 from app.models.user import User
 from app.schemas.scan_job import ScanJobCreate, ScanJobOut
 from app.services.project_scope import get_active_scope_for_target
+from app.services.scan_gate import SUPPORTED_SCAN_TYPES, scan_execution_available
 
 router = APIRouter(prefix="/projects/{project_id}/scans", tags=["Scan Jobs"])
 
@@ -19,7 +22,11 @@ def list_scan_jobs(project_id: int, db: Session = Depends(get_db), current_user:
     return db.query(ScanJob).filter(ScanJob.project_id == project.id).order_by(ScanJob.created_at.desc()).all()
 
 
-@router.post("", response_model=ScanJobOut, status_code=201)
+@router.post(
+    "",
+    status_code=503,
+    responses={503: {"description": "Scan submissions are disabled; no job is created."}},
+)
 def create_scan_job(
     project_id: int,
     payload: ScanJobCreate,
@@ -41,6 +48,20 @@ def create_scan_job(
             detail="This project has not confirmed authorization. No scan job was created.",
         )
 
+    if payload.scan_type not in SUPPORTED_SCAN_TYPES:
+        db.add(
+            ActivityLog(
+                user_id=current_user.id,
+                action="scan.denied",
+                detail=f"project_id={project.id}; reason=scan_type_not_supported",
+            )
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=422,
+            detail="Only bounded DNS lookup, TLS inspection, HTTP fingerprinting, and full recon are supported. Port and vulnerability probing are not available.",
+        )
+
     scope = get_active_scope_for_target(db, project, payload.target)
     if scope is None:
         db.add(
@@ -53,21 +74,28 @@ def create_scan_job(
         db.commit()
         raise HTTPException(status_code=403, detail="Target is not covered by active exact-host project scope.")
 
-    # A matching hostname grant does not independently prove authorization.
-    # The standalone pinned transport is not integrated or independently
-    # reviewed, so no scan job may be created or enqueued here.
+    # Keep this refusal after authorization and exact-scope checks so it can
+    # be audited against the intended project/scope. The API submission path is
+    # deliberately absent from this revision: no ScanJob is created and no
+    # broker call can occur, even if someone accidentally changes the shared
+    # worker gate. Future enablement requires an explicit security review and a
+    # separately reviewed submission implementation.
+    gate_is_closed = not scan_execution_available()
+    reason = "independent_security_review_pending" if gate_is_closed else "submission_path_not_implemented"
+    detail = (
+        "Scan submissions are disabled pending independent security review. No scan job was created."
+        if gate_is_closed
+        else "Scan submission path is not implemented in this revision. No scan job was created."
+    )
     db.add(
         ActivityLog(
             user_id=current_user.id,
             action="scan.denied",
-            detail=f"project_id={project.id}; scope_id={scope.id}; reason=scoped_transport_unavailable",
+            detail=f"project_id={project.id}; scope_id={scope.id}; reason={reason}",
         )
     )
     db.commit()
-    raise HTTPException(
-        status_code=503,
-        detail="Scanning remains disabled until the scoped network transport security gate is verified.",
-    )
+    raise HTTPException(status_code=503, detail=detail)
 
 
 @router.get("/{job_id}", response_model=ScanJobOut)
@@ -90,9 +118,31 @@ def cancel_scan_job(
     job = db.get(ScanJob, job_id)
     if not job or job.project_id != project.id:
         raise HTTPException(status_code=404, detail="Scan job not found")
-    if job.status in (ScanStatus.QUEUED, ScanStatus.RUNNING):
-        job.status = ScanStatus.CANCELLED
-        db.add(job)
-        db.commit()
-        db.refresh(job)
+
+    cancelled_at = datetime.now(timezone.utc)
+    changed = (
+        db.query(ScanJob)
+        .filter(
+            ScanJob.id == job.id,
+            ScanJob.status.in_((ScanStatus.QUEUED, ScanStatus.RUNNING)),
+        )
+        .update(
+            {
+                ScanJob.status: ScanStatus.CANCELLED,
+                ScanJob.error_message: "Scan cancelled by user.",
+                ScanJob.finished_at: cancelled_at,
+            },
+            synchronize_session=False,
+        )
+    )
+    if changed:
+        db.add(
+            ActivityLog(
+                user_id=current_user.id,
+                action="scan.cancelled",
+                detail=f"project_id={project.id}; job_id={job.id}; reason=user_request",
+            )
+        )
+    db.commit()
+    db.refresh(job)
     return job

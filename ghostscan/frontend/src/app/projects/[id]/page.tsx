@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Globe, Server, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
+import { Globe, Server, Loader2, ShieldCheck, ShieldOff, XCircle } from "lucide-react";
 import { AuthenticatedShell } from "@/components/authenticated-shell";
 import { ProjectMembers } from "@/components/project-members";
 import { ProjectTransfer } from "@/components/project-transfer";
 import { ProjectScopeManager } from "@/components/project-scope";
-import { api } from "@/lib/api";
+import { api, getApiErrorMessage } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { Project, Domain, Host, ScanJob } from "@/lib/types";
 
@@ -25,6 +25,9 @@ export default function ProjectDetailPage() {
   const [mappingError, setMappingError] = useState("");
   const [mappingBusy, setMappingBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [cancelBusyId, setCancelBusyId] = useState<number | null>(null);
+  const [scanError, setScanError] = useState("");
+  const [scanMessage, setScanMessage] = useState("");
 
   function loadAll() {
     if (!projectId) return;
@@ -36,6 +39,22 @@ export default function ProjectDetailPage() {
     }).catch(() => {
       setProject(null); setLoadError("Unable to load project data. Check your permissions or connection.");
     });
+  }
+
+  async function cancelScan(job: ScanJob) {
+    if (!project || !window.confirm(`Cancel the ${job.scan_type} job for ${job.target}?`)) return;
+    setCancelBusyId(job.id);
+    setScanError("");
+    setScanMessage("");
+    try {
+      const response = await api.post(`/projects/${project.id}/scans/${job.id}/cancel`);
+      setScans((current) => current.map((entry) => entry.id === job.id ? response.data : entry));
+      setScanMessage(`Job #${job.id} is ${response.data.status}. A task already running on an older worker may require the operator to stop that worker.`);
+    } catch (error: unknown) {
+      setScanError(getApiErrorMessage(error, "Could not cancel this observation job."));
+    } finally {
+      setCancelBusyId(null);
+    }
   }
 
   useEffect(() => {
@@ -116,7 +135,7 @@ export default function ProjectDetailPage() {
         />
 
         <div role="note" className="glass rounded-xl p-6 text-sm font-mono text-neon-cyan">
-          Scope records are exact-host and time-bounded operator attestations. A separate pinned transport has synthetic unit tests, but it is not integrated with the worker or independently security-reviewed; distributed controls, egress filtering and controlled-service/adversarial tests are still missing. Scan submission remains disabled.
+          Scope records are exact-host and time-bounded operator attestations, not independent proof of authorization. New scan submissions and worker execution are disabled pending independent security review. Existing job history remains visible and cancellable. The worker code is limited to bounded DNS/TLS/HTTP metadata observations; port discovery and vulnerability probes remain out of scope. Distributed controls, egress filtering and controlled-service/adversarial testing are still outstanding.
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -166,27 +185,50 @@ export default function ProjectDetailPage() {
         </div>
 
         <div className="glass rounded-xl p-6">
-          <h2 className="font-mono text-sm uppercase tracking-widest text-neon-green mb-4">Scan Jobs</h2>
+          <div className="mb-4">
+            <h2 className="font-mono text-sm uppercase tracking-widest text-neon-green">Scan History</h2>
+            <p role="note" className="mt-3 rounded-lg border border-risk-medium/25 bg-risk-medium/5 p-3 text-xs leading-5 text-muted">
+              New submissions and worker execution are disabled pending independent security review. The API creates no job; any pre-existing queued or running job remains visible here and can be cancelled.
+            </p>
+          </div>
+          {scanError && <p role="alert" className="mb-3 text-sm text-risk-critical">{scanError}</p>}
+          {scanMessage && <p role="status" className="mb-3 text-sm text-neon-cyan">{scanMessage}</p>}
           <div className="space-y-2">
             {scans.map((job) => (
               <div key={job.id} className="px-3 py-2 rounded-md bg-black/30 border border-border">
                 <div className="flex items-center justify-between text-sm font-mono">
                   <span className="text-neon-green">{job.scan_type}</span>
                   <span className="text-neon-cyan/70">{job.target}</span>
-                  <span className="flex items-center gap-1 text-xs">
-                    {job.status === "running" && <Loader2 className="w-3 h-3 animate-spin text-neon-purple" />}
-                    <span
-                      className={
-                        job.status === "completed"
-                          ? "text-neon-green"
-                          : job.status === "failed"
-                          ? "text-risk-critical"
-                          : "text-neon-purple"
-                      }
-                    >
-                      {job.status}
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="flex items-center gap-1">
+                      {job.status === "running" && <Loader2 className="w-3 h-3 animate-spin text-neon-purple" />}
+                      <span
+                        className={
+                          job.status === "completed"
+                            ? "text-neon-green"
+                            : job.status === "failed"
+                            ? "text-risk-critical"
+                            : job.status === "cancelled"
+                            ? "text-muted"
+                            : "text-neon-purple"
+                        }
+                      >
+                        {job.status}
+                      </span>
                     </span>
-                  </span>
+                    {(user?.role === "admin" || user?.role === "analyst") && (job.status === "queued" || job.status === "running") && (
+                      <button
+                        type="button"
+                        onClick={() => void cancelScan(job)}
+                        disabled={cancelBusyId === job.id}
+                        className="inline-flex items-center gap-1 text-risk-critical hover:text-risk-critical/70 disabled:opacity-40"
+                        aria-label={`Cancel scan job ${job.id}`}
+                      >
+                        {cancelBusyId === job.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <XCircle className="h-3 w-3" />}
+                        Cancel
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="w-full h-1.5 bg-black/50 rounded-full mt-2 overflow-hidden">
                   <div
@@ -194,6 +236,7 @@ export default function ProjectDetailPage() {
                     style={{ width: `${job.progress}%` }}
                   />
                 </div>
+                {job.error_message && <p className="mt-2 text-xs text-risk-critical/80">{job.error_message}</p>}
               </div>
             ))}
             {scans.length === 0 && <p className="text-neon-green/30 font-mono text-sm">No scan jobs yet.</p>}
