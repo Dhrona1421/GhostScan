@@ -320,7 +320,7 @@ export default function DashboardPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[10px] text-muted">
               <span>Counts are sourced from records visible to your account.</span>
-              <span className="inline-flex items-center gap-1"><ArrowUpRight className="h-3 w-3" />Scan execution remains disabled pending verified scope controls.</span>
+              <span className="inline-flex items-center gap-1"><ArrowUpRight className="h-3 w-3" />Scanning is disabled; the pinned transport is not worker-integrated or independently reviewed.</span>
             </div>
           </>
         ) : null}

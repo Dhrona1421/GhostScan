@@ -5,8 +5,10 @@ from app.api.routes.projects import _get_owned_project
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_analyst_or_admin
 from app.models.scan_job import ScanJob, ScanStatus
+from app.models.report import ActivityLog
 from app.models.user import User
 from app.schemas.scan_job import ScanJobCreate, ScanJobOut
+from app.services.project_scope import get_active_scope_for_target
 
 router = APIRouter(prefix="/projects/{project_id}/scans", tags=["Scan Jobs"])
 
@@ -26,16 +28,45 @@ def create_scan_job(
 ):
     project = _get_owned_project(db, project_id, current_user, action="edit")
     if not project.authorization_confirmed:
+        db.add(
+            ActivityLog(
+                user_id=current_user.id,
+                action="scan.denied",
+                detail=f"project_id={project.id}; reason=project_authorization_not_confirmed",
+            )
+        )
+        db.commit()
         raise HTTPException(
             status_code=400,
-            detail="This project has not confirmed authorization. Scans are disabled until it does.",
+            detail="This project has not confirmed authorization. No scan job was created.",
         )
 
-    # A project-level attestation is not a target scope. Do not queue any
-    # outbound work until connection-time destination enforcement exists.
+    scope = get_active_scope_for_target(db, project, payload.target)
+    if scope is None:
+        db.add(
+            ActivityLog(
+                user_id=current_user.id,
+                action="scan.denied",
+                detail=f"project_id={project.id}; reason=target_not_in_active_scope",
+            )
+        )
+        db.commit()
+        raise HTTPException(status_code=403, detail="Target is not covered by active exact-host project scope.")
+
+    # A matching hostname grant does not independently prove authorization.
+    # The standalone pinned transport is not integrated or independently
+    # reviewed, so no scan job may be created or enqueued here.
+    db.add(
+        ActivityLog(
+            user_id=current_user.id,
+            action="scan.denied",
+            detail=f"project_id={project.id}; scope_id={scope.id}; reason=scoped_transport_unavailable",
+        )
+    )
+    db.commit()
     raise HTTPException(
         status_code=503,
-        detail="Scanning is unavailable until target scope enforcement is implemented.",
+        detail="Scanning remains disabled until the scoped network transport security gate is verified.",
     )
 
 
