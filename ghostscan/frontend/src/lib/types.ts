@@ -11,6 +11,20 @@ export interface Project {
   updated_at: string;
 }
 
+export interface ProjectScope {
+  id: number;
+  project_id: number;
+  hostname: string;
+  authorization_reference: string;
+  expires_at: string;
+  created_by_id: number;
+  created_at: string;
+  revoked_at: string | null;
+  revoked_by_id: number | null;
+  revocation_reason: string | null;
+  is_active: boolean;
+}
+
 export interface Domain {
   id: number;
   project_id: number;

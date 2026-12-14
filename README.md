@@ -1,13 +1,14 @@
 # GhostScan
 
-> **Security and deployment status:** GhostScan is an in-progress authorized-asset inventory and intelligence workspace, **not production-ready**. Outbound reconnaissance remains disabled in the API and worker. Project authorization confirmation is not a target allowlist. Organization membership is not complete tenant isolation. See [implementation status](docs/IMPLEMENTATION_STATUS.md), the [threat model](docs/architecture/THREAT_MODEL.md), and [production configuration guidance](docs/deployment/PRODUCTION_CONFIGURATION.md).
+> **Security and deployment status:** GhostScan is an in-progress authorized-asset inventory and intelligence workspace, **not production-ready**. Outbound reconnaissance remains disabled in the API and worker. A project authorization checkbox or operator-supplied scope reference is not independently verified authorization. A new scope-aware, destination-pinned transport has synthetic unit coverage, but it is not wired to the worker, independently reviewed, or verified in a deployment. Organization membership is not complete tenant isolation. See [implementation status](docs/IMPLEMENTATION_STATUS.md), the [feature inventory](docs/architecture/FEATURE_INVENTORY.md), the [threat model](docs/architecture/THREAT_MODEL.md), and [production configuration guidance](docs/deployment/PRODUCTION_CONFIGURATION.md).
 
-GhostScan preserves the existing FastAPI/SQLAlchemy backend and Next.js frontend. It presents project-scoped inventory and historical records for assets an operator is explicitly authorized to assess; it does not invent scan results, validated findings, asset-change history, or inferred relationships.
+GhostScan preserves the existing FastAPI/SQLAlchemy backend and Next.js frontend. It presents project-scoped inventory and stored first-seen/activity data for assets an operator is explicitly authorized to assess; it does not invent scan results, validated findings, asset-change history, or inferred relationships.
 
 ## Current capabilities
 
 - Project and inventory APIs with resource-level project access checks, existing member/organization workflows, and audit events.
-- Server-side refresh sessions with rotation, replay revocation, logout, short-lived access tokens, an HttpOnly refresh cookie, and login throttling. The additive migration must be applied to each deployment database before using the new session code.
+- Exact-host project scope records with IDNA canonicalization, explicit operator attestation, an authorization reference, expiry, revocation, and scan-denial audit events. References are not independently verified.
+- Server-side refresh sessions with rotation, replay revocation, logout, short-lived access tokens, an HttpOnly refresh cookie, and login throttling. The additive auth-session and project-scope migrations must be applied to each deployment database before using these features.
 - A database-backed dashboard for project, domain, host, technology, inventory-label, and activity aggregates.
 - A project inventory explorer for stored domain, host, and generic asset rows, including manual generic-asset entry/removal and honest empty states.
 - A bounded relationship graph using only stored domain-parent, domain-host, and host-technology associations. It does not infer ownership, hosting, or vulnerability relationships.
@@ -18,7 +19,7 @@ The graph and dashboard reflect records already in the database. Domain/host tim
 
 ## Reconnaissance safety boundary
 
-**Do not enable scans.** The current scan API returns unavailable and workers reject queued/running work. Legacy helpers are not safe to re-enable: they do not yet enforce explicit per-project target allowlists at connection time, pin connections to validated public DNS results, revalidate redirects, or prevent rebinding/SSRF. A future scope engine must be implemented and adversarially tested in both API and workers before any outbound scanning is enabled. Restart old workers when deploying the fail-closed safeguard.
+**Do not enable scans.** The API rejects targets outside active exact-host scope and returns 503 for an in-scope request. Workers recheck current project authorization and exact, unexpired scope before refusing work; no job reaches a network helper. The standalone `app/services/safe_transport.py` validates all A/AAAA answers (and fails closed on oversized/truncated address sets), rejects non-global and selected special-use destinations, pins HTTP/TLS connections to checked IP literals while preserving Host/SNI, disables implicit redirects, and validates each explicit redirect against active scope. It bounds DNS/HTTP/TLS observation deadlines, response capture and TLS chain/SAN metadata; caps whole observations at two per process; and serializes same-host HTTP/TLS requests with process-local spacing. Synthetic tests cover mixed/private/special DNS answers, resolver rebinding after pinning, scope revocation during a connection, SNI/Host preservation, redirect denial/downgrade, deadlines, local concurrency/rate controls, bounded metadata and certificate parsing. The module is **not connected to the worker**, and synthetic tests do not constitute adversarial DNS/network testing or a security review. Its limits are not cluster-wide. Authorization references are not independently verified evidence, and there is no egress firewall. The project-scope registry rejects URLs, wildcards, IP literals, numeric IP shorthand, and common local-use names. Keep the API/worker gate closed until the complete job lifecycle, distributed controls, independent review and deployment verification are completed. Restart old workers when deploying the fail-closed safeguard.
 
 ## Technology
 
@@ -77,22 +78,23 @@ The API's interactive development documentation is at <http://localhost:8000/doc
 
 ### Docker Compose (development only)
 
-The Compose topology is explicitly for local development and contains default PostgreSQL/Redis credentials and non-TLS Redis. Its ports are bound to loopback. It is **not suitable for production**. Docker was unavailable during the current implementation pass, so this configuration and the Dockerfiles have not been built or smoke-tested here.
+The development Compose topology requires per-install database, Redis and application secrets. PostgreSQL and Redis have no published host ports and share an internal data network; Redis requires a password. Only the local frontend and API ports are bound to loopback. This is **not a production topology**: the app network is not egress-filtered and TLS terminates outside the Compose file. Generic YAML parsing and static topology assertions passed, but Docker/Compose were unavailable, so Compose interpolation/schema validation, image builds, migration startup and runtime permissions remain unverified.
 
 ```bash
 cd ghostscan
-cp backend/.env.example backend/.env
-# Replace the example SECRET_KEY before starting.
+cp .env.example .env
+# Replace every REPLACE_* value with fresh random hex/secret values before startup.
+# Example: python -c 'import secrets; print(secrets.token_hex(32))'
 docker compose up --build
 ```
 
-In another terminal, initialize the administrator:
+Compose runs the Alembic migration prerequisite before starting the API and worker. In another terminal, initialize the administrator:
 
 ```bash
 docker compose exec backend python -m app.bootstrap
 ```
 
-The frontend is at <http://localhost:3000>; the API is available locally at <http://localhost:8000>. Existing databases require the reviewed adoption procedure in [migration guidance](docs/deployment/MIGRATIONS.md); do not apply migrations blindly.
+The frontend is at <http://localhost:3000>; the API docs are bound locally at <http://localhost:8000/docs>. Existing databases require the reviewed adoption procedure in [migration guidance](docs/deployment/MIGRATIONS.md); do not apply migrations blindly. For production, use the explicit configuration requirements in [production guidance](docs/deployment/PRODUCTION_CONFIGURATION.md); the development Compose file is not a substitute for a reviewed production deployment.
 
 ## Verification
 
@@ -118,7 +120,8 @@ The backend suite uses SQLite fixtures. Passing it does not prove PostgreSQL pro
 
 ## Important product/data boundaries
 
-- `authorization_confirmed` records an operator acknowledgement; there is no formal target scope/allowlist yet.
+- `authorization_confirmed` and the exact-host scope record an operator acknowledgement/reference; they are not independent proof of authorization. Scope is not scan enablement.
+- The scope-aware transport implementation is currently unit-tested in isolation and is not called by the API/worker scan path.
 - `Host.risk_level` and `Asset.risk_level` are inventory labels, not findings or verified risk scores.
 - Findings with evidence, confidence, remediation, retest state, and history are not modeled.
 - Inventory change/removal history, scheduled monitoring, alerts, and a complete multi-tenant boundary are not implemented.
@@ -128,6 +131,7 @@ The backend suite uses SQLite fixtures. Passing it does not prove PostgreSQL pro
 ## Further documentation
 
 - [Implementation status and verified/incomplete work](docs/IMPLEMENTATION_STATUS.md)
+- [Feature inventory and repository audit](docs/architecture/FEATURE_INVENTORY.md)
 - [Prioritized audit and upgrade plan](docs/architecture/UPGRADE_AUDIT_AND_PLAN.md)
 - [Threat model and scan-safety requirements](docs/architecture/THREAT_MODEL.md)
 - [Migration and existing-database adoption guide](docs/deployment/MIGRATIONS.md)

@@ -6,6 +6,7 @@ import { Globe, Server, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
 import { AuthenticatedShell } from "@/components/authenticated-shell";
 import { ProjectMembers } from "@/components/project-members";
 import { ProjectTransfer } from "@/components/project-transfer";
+import { ProjectScopeManager } from "@/components/project-scope";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { Project, Domain, Host, ScanJob } from "@/lib/types";
@@ -109,9 +110,13 @@ export default function ProjectDetailPage() {
         {user?.role === "admin" && project.organization_id !== null && <ProjectTransfer project={project} onTransferred={setProject} />}
 
         <ProjectMembers projectId={project.id} organizationId={project.organization_id} isAdmin={user?.role === "admin"} />
+        <ProjectScopeManager
+          projectId={project.id}
+          canManage={project.authorization_confirmed && project.status === "active" && (user?.role === "admin" || user?.role === "analyst")}
+        />
 
-        <div role="status" className="glass rounded-xl p-6 text-sm font-mono text-neon-cyan">
-          Scanning is unavailable until target scope enforcement is implemented. Existing inventory and scan history remain available.
+        <div role="note" className="glass rounded-xl p-6 text-sm font-mono text-neon-cyan">
+          Scope records are exact-host and time-bounded operator attestations. A separate pinned transport has synthetic unit tests, but it is not integrated with the worker or independently security-reviewed; distributed controls, egress filtering and controlled-service/adversarial tests are still missing. Scan submission remains disabled.
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -13,6 +13,7 @@ celery==5.4.0
 redis==5.0.8
 slowapi==0.1.9
 httpx==0.29.0
+httpcore==1.0.9
 httpx2==2.18.1
 dnspython==2.9.2
 cryptography==51.0.1

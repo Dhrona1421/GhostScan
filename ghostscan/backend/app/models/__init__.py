@@ -19,4 +19,5 @@ from app.models.report import ActivityLog, Report, ReportFormat  # noqa: F401
 from app.models.bootstrap import BootstrapState  # noqa: F401
 from app.models.organization import Organization, OrganizationMember  # noqa: F401
 from app.models.project_member import ProjectMember  # noqa: F401
+from app.models.project_scope import ProjectScope  # noqa: F401
 from app.models.organization_invitation import OrganizationInvitation  # noqa: F401

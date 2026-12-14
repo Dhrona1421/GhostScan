@@ -18,6 +18,7 @@ from app.services.audit import log_activity
 from app.services.project_access import project_access_filter
 from app.services.project_organizations import AssignmentError, assign_organization
 from app.services.project_transfers import TransferError, transfer_project
+from app.services.project_scope import revoke_project_scopes
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -107,6 +108,10 @@ def update_project(
     project = _get_owned_project(db, project_id, current_user, action="manage")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(project, field, value)
+    if not project.authorization_confirmed:
+        revoke_project_scopes(db, project.id, current_user.id, "Project authorization was withdrawn.")
+    elif project.status != ProjectStatus.ACTIVE:
+        revoke_project_scopes(db, project.id, current_user.id, "Project was archived or completed.")
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -118,6 +123,7 @@ def update_project(
 def archive_project(project_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_analyst_or_admin)):
     project = _get_owned_project(db, project_id, current_user, action="manage")
     project.status = ProjectStatus.ARCHIVED
+    revoke_project_scopes(db, project.id, current_user.id, "Project was archived.")
     db.add(project)
     db.commit()
     db.refresh(project)

@@ -1,19 +1,19 @@
-# Development-only topology. The built-in credentials and Redis setup are NOT
-# suitable for production. Production requirements are documented separately.
+# Local development topology only. PostgreSQL and Redis are private to the
+# internal data network and require per-install credentials from .env.
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ghostscan
-      POSTGRES_PASSWORD: ghostscan
-      POSTGRES_DB: ghostscan
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in ghostscan/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in ghostscan/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in ghostscan/.env}
     volumes:
       - ghostscan_pgdata:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"
+    networks:
+      - data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ghostscan"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,26 +21,49 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in ghostscan/.env}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - ghostscan_redisdata:/data
+    networks:
+      - data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  migrate:
+    build:
+      context: ./backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    environment:
+      ENVIRONMENT: development
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in ghostscan/.env}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - data
 
   backend:
     build:
       context: ./backend
     restart: unless-stopped
-    env_file:
-      - ./backend/.env
     environment:
+      PROJECT_NAME: GhostScan
       ENVIRONMENT: development
-      DATABASE_URL: postgresql+psycopg2://ghostscan:ghostscan@db:5432/ghostscan
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/1
-      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in ghostscan/.env}
+      ACCESS_TOKEN_EXPIRE_MINUTES: 15
+      REFRESH_TOKEN_EXPIRE_MINUTES: 10080
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?}@redis:6379/2
+      RATE_LIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?}@redis:6379/3
       CORS_ORIGINS: '["http://localhost:3000"]'
       UPLOAD_DIR: /app/uploads
       REPORT_DIR: /app/reports
@@ -49,6 +72,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - app
+      - data
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -70,14 +98,15 @@ services:
       context: ./backend
     restart: unless-stopped
     command: celery -A app.workers.celery_app worker --loglevel=info
-    env_file:
-      - ./backend/.env
     environment:
+      PROJECT_NAME: GhostScan
       ENVIRONMENT: development
-      DATABASE_URL: postgresql+psycopg2://ghostscan:ghostscan@db:5432/ghostscan
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/1
-      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in ghostscan/.env}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?}@redis:6379/2
+      RATE_LIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?}@redis:6379/3
       UPLOAD_DIR: /app/uploads
       REPORT_DIR: /app/reports
     depends_on:
@@ -85,6 +114,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - app
+      - data
     volumes:
       - ghostscan_uploads:/app/uploads
       - ghostscan_reports:/app/reports
@@ -104,10 +138,20 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      - app
     ports:
       - "127.0.0.1:3000:3000"
 
+networks:
+  app:
+    driver: bridge
+  data:
+    driver: bridge
+    internal: true
+
 volumes:
   ghostscan_pgdata:
+  ghostscan_redisdata:
   ghostscan_uploads:
   ghostscan_reports:
