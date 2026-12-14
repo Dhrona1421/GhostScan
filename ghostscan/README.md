@@ -10,7 +10,7 @@ The canonical repository guide is [`../README.md`](../README.md). See the [imple
 - Project-scoped resource access, existing organization/project-member workflows, and an exact-host project scope registry with expiry, revocation and audit events. This is not tenant isolation.
 - Database-backed project/dashboard aggregates and a bounded graph of stored relationships only.
 - Inventory-only HTML, PDF, JSON and CSV reporting code with path confinement and CSV formula escaping. PDF/runtime behavior is not fully verified.
-- A dark/light responsive workspace for existing projects, inventory, graph, reports and settings.
+- A dark/light responsive workspace for existing projects, inventory, graph, reports and settings; analyst/admin users can add generic asset rows manually or import a bounded UTF-8 CSV.
 - Project detail displays scan history and can cancel pre-existing queued/running rows. New submissions are disabled by both the API and worker gates; the API returns 503 without creating a job.
 - A bounded exact-host DNS/TLS/HTTP worker and pinned transport implementation that uses no legacy direct-network helpers. Its downstream lifecycle tests use fake transports and a test-only gate override; execution remains disabled pending independent review.
 
@@ -82,6 +82,8 @@ The backend suite uses SQLite fixtures; passing it does not establish PostgreSQL
 ## API and data boundaries
 
 All API routes are under `/api/v1`. Existing route groups include authentication, users, projects, organizations/members/invitations, exact-host scope, inventory, scan history, graph/timeline, reports, dashboard and admin activity. `POST /projects/{id}/scans` returns 503 for supported, in-scope requests pending independent security review; it creates no job and cannot enqueue to Celery. The worker independently rejects queued tasks before claiming or constructing the transport. Project authorization and exact active-host scope are still checked first, and discovered hostnames do not gain authorization. The bounded worker implementation remains behind the hard-closed gate; no port discovery or vulnerability probing is integrated.
+
+`POST /projects/{id}/assets/import` accepts a multipart UTF-8 CSV for static generic inventory rows. Use the provided page template: `asset_type,value` are required; `tags,notes,risk_level` are optional (`|` separates tags). The server enforces 1 MiB / 1,000-row limits, validates the complete file before writing, skips exact duplicate type/value pairs, and audits the import. This path never creates a scope or scan job and performs no DNS, HTTP, TLS, or other network action. It does not create Domain/Host observation records or graph edges.
 
 `Host.risk_level` and `Asset.risk_level` are inventory labels. There is no persisted Finding/Evidence model. Graph edges are derived from stored associations; timeline entries are first-seen timestamps rather than property-change history. Reports summarize inventory and must not be represented as validated vulnerability assessments.
 

@@ -10,11 +10,13 @@ GhostScan preserves the existing FastAPI/SQLAlchemy backend and Next.js frontend
 - Exact-host project scope records with IDNA canonicalization, explicit operator attestation, an authorization reference, expiry, revocation, and scan-denial audit events. References are not independently verified.
 - Server-side refresh sessions with rotation, replay revocation, logout, short-lived access tokens, an HttpOnly refresh cookie, and login throttling. The additive auth-session and project-scope migrations must be applied to each deployment database before using these features.
 - A database-backed dashboard for project, domain, host, technology, inventory-label, and activity aggregates.
-- A project inventory explorer for stored domain, host, and generic asset rows, including manual generic-asset entry/removal and honest empty states.
+- A project inventory explorer for stored domain, host, and generic asset rows, including manual generic-asset entry/removal, bounded CSV import, and honest empty states. CSV imports are static records only; they never create authorization scope or trigger network work.
 - Project detail shows scan history and can cancel pre-existing queued/running rows. New submissions are disabled by the API and worker gates pending independent security review.
 - A bounded relationship graph using only stored domain-parent, domain-host, and host-technology associations. It does not infer ownership, hosting, or vulnerability relationships.
 - Inventory-oriented report generation/download with confined file paths and CSV formula-cell escaping. Reports do not contain validated vulnerability findings.
 - Dark/light responsive workspace UI with search, filtering, loading/error/empty states, and clear distinctions between inventory labels and security findings.
+
+The inventory page supports bounded CSV import for bulk entry of generic inventory rows when automated observations are unavailable. Download the template from the page; the required columns are `asset_type,value`, with optional `tags,notes,risk_level` (`tags` are separated by `|` within a cell). Imports are UTF-8, limited to 1 MiB and 1,000 data rows, validate fully before writing, and skip exact type/value duplicates. They do not create `Domain` or `Host` observations, authorization scope, scan jobs, or network traffic. The API endpoint is `POST /api/v1/projects/{project_id}/assets/import` using a multipart `file` field.
 
 The graph and dashboard reflect records already in the database. Domain/host timestamps are first-seen/created timestamps only; property changes and removed-asset history are not modeled. Technology strings are indicators/catalog entries, not confirmed vulnerabilities.
 

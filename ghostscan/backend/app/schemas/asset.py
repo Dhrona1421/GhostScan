@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.asset import AssetType, RiskLevel
 
@@ -71,9 +71,34 @@ class AssetOut(BaseModel):
     created_at: datetime
 
 
+class AssetImportOut(BaseModel):
+    created: int
+    duplicates_skipped: int
+
+
 class AssetCreate(BaseModel):
     asset_type: AssetType
     value: str = Field(min_length=1, max_length=512)
-    tags: list[str] | None = None
-    notes: str | None = None
+    tags: list[str] | None = Field(default=None, max_length=32)
+    notes: str | None = Field(default=None, max_length=4000)
     risk_level: RiskLevel = RiskLevel.INFO
+
+    @field_validator("value")
+    @classmethod
+    def trim_value(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Value must not be blank")
+        return value
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, tags: list[str] | None) -> list[str] | None:
+        if tags is None:
+            return None
+        normalized = [tag.strip() for tag in tags]
+        if any(not tag for tag in normalized):
+            raise ValueError("Tags must not be blank")
+        if any(len(tag) > 64 for tag in normalized):
+            raise ValueError("Tags must be no longer than 64 characters")
+        return normalized

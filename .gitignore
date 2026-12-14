@@ -8,4 +8,9 @@ node_modules/
 .env.local
 .cache/
 *.tsbuildinfo
+*.db
+*.sqlite
+*.sqlite3
+**/uploads/
+**/reports/
 next-env.d.ts
