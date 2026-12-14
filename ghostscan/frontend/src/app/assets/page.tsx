@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowUpRight,
   Boxes,
+  FileUp,
   ChevronRight,
   CircleDot,
   Clock3,
@@ -18,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { AuthenticatedShell } from "@/components/authenticated-shell";
-import { api } from "@/lib/api";
+import { api, getApiErrorMessage } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { Asset, Domain, Host, Project } from "@/lib/types";
 
@@ -130,6 +131,10 @@ export default function AssetsPage() {
   const [selected, setSelected] = useState<InventoryEntry | null>(null);
   const [activeTab, setActiveTab] = useState<ProfileTab>("overview");
   const [showCreate, setShowCreate] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInput = useRef<HTMLInputElement | null>(null);
   const [assetType, setAssetType] = useState<Asset["asset_type"]>("domain");
   const [assetValue, setAssetValue] = useState("");
   const [assetTags, setAssetTags] = useState("");
@@ -231,6 +236,43 @@ export default function AssetsPage() {
     }
   }
 
+  function chooseImportFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0] ?? null;
+    setError("");
+    if (file && file.size > 1_048_576) {
+      event.currentTarget.value = "";
+      setImportFile(null);
+      setError("CSV files must be no larger than 1 MiB.");
+      return;
+    }
+    setImportFile(file);
+  }
+
+  async function importAssets(event: React.FormEvent) {
+    event.preventDefault();
+    if (projectId === null || !importFile) return;
+    setImporting(true);
+    setError("");
+    setMessage("");
+    try {
+      const formData = new FormData();
+      formData.append("file", importFile);
+      const response = await api.post<{ created: number; duplicates_skipped: number }>(
+        `/projects/${projectId}/assets/import`,
+        formData,
+      );
+      setImportFile(null);
+      if (importInput.current) importInput.current.value = "";
+      setShowImport(false);
+      setMessage(`Import complete: ${response.data.created} added, ${response.data.duplicates_skipped} exact duplicates skipped.`);
+      await loadInventory(projectId);
+    } catch (cause) {
+      setError(getApiErrorMessage(cause, "Could not import this CSV. Check its format and try again."));
+    } finally {
+      setImporting(false);
+    }
+  }
+
   async function deleteSelectedAsset() {
     if (!selectedAsset || projectId === null) return;
     if (!window.confirm(`Remove the inventory record “${selectedAsset.value}”? This cannot be undone.`)) return;
@@ -276,7 +318,7 @@ export default function AssetsPage() {
             <select
               id="asset-project"
               value={projectId ?? ""}
-              disabled={loadingProjects || projects.length === 0}
+              disabled={loadingProjects || projects.length === 0 || importing || saving}
               onChange={(event) => { setProjectId(Number(event.target.value)); setSelected(null); }}
               className="h-10 min-w-[190px] rounded-lg border border-border bg-panel px-3 text-xs font-medium text-ink outline-none focus:border-neon-cyan"
             >
@@ -284,7 +326,10 @@ export default function AssetsPage() {
               {!loadingProjects && projects.length === 0 && <option value="">No projects</option>}
               {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
             </select>
-            {canEdit && <button type="button" onClick={() => setShowCreate((open) => !open)} disabled={projectId === null} className="inline-flex h-10 items-center gap-2 rounded-lg bg-neon-green px-3.5 text-xs font-semibold text-void transition hover:opacity-90 disabled:opacity-50"><Plus className="h-4 w-4" />Add record</button>}
+            {canEdit && <>
+              <button type="button" onClick={() => { setShowImport((open) => !open); setShowCreate(false); }} disabled={projectId === null} className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-panel px-3.5 text-xs font-semibold text-ink transition hover:bg-panel-alt disabled:opacity-50"><FileUp className="h-4 w-4" />Import CSV</button>
+              <button type="button" onClick={() => { setShowCreate((open) => !open); setShowImport(false); }} disabled={projectId === null} className="inline-flex h-10 items-center gap-2 rounded-lg bg-neon-green px-3.5 text-xs font-semibold text-void transition hover:opacity-90 disabled:opacity-50"><Plus className="h-4 w-4" />Add record</button>
+            </>}
           </div>
         </section>
 
@@ -304,6 +349,29 @@ export default function AssetsPage() {
             </div>
             <div className="mt-3"><label htmlFor="asset-notes" className="mb-1.5 block text-[11px] font-medium text-muted">Notes</label><textarea id="asset-notes" rows={2} maxLength={4000} value={assetNotes} onChange={(event) => setAssetNotes(event.target.value)} placeholder="Ownership context or analyst notes" className="w-full resize-y rounded-lg border border-border bg-panel-alt px-3 py-2 text-xs text-ink placeholder:text-muted/70" /></div>
             <div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setShowCreate(false)} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted hover:bg-panel-alt">Cancel</button><button type="submit" disabled={saving || !assetValue.trim()} className="rounded-lg bg-neon-green px-3.5 py-2 text-xs font-semibold text-void disabled:opacity-50">{saving ? "Saving…" : "Add record"}</button></div>
+          </form>
+        )}
+
+        {showImport && canEdit && (
+          <form onSubmit={importAssets} className="rounded-xl border border-border bg-panel p-4 shadow-sm sm:p-5">
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Import a CSV inventory</h2>
+                <p className="mt-1 max-w-2xl text-xs leading-5 text-muted">Imports static generic inventory records only. It does not create authorization scope, run DNS/TLS/HTTP checks, or contact any target. Imports are limited to 1 MiB and 1,000 rows.</p>
+              </div>
+              <button type="button" disabled={importing} onClick={() => { setShowImport(false); setImportFile(null); if (importInput.current) importInput.current.value = ""; }} aria-label="Close import form" className="rounded-md p-1.5 text-muted hover:bg-panel-alt hover:text-ink disabled:opacity-50"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="inventory-csv" className="mb-1.5 block text-[11px] font-medium text-muted">CSV file (UTF-8)</label>
+                <input ref={importInput} id="inventory-csv" type="file" accept=".csv,text/csv" onChange={chooseImportFile} disabled={importing} aria-describedby="inventory-csv-help" className="block w-full rounded-lg border border-border bg-panel-alt px-3 py-2 text-xs text-ink file:mr-3 file:rounded-md file:border-0 file:bg-panel file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink disabled:opacity-50" />
+                <p id="inventory-csv-help" className="mt-1.5 text-[10px] text-muted">Required columns: <code>asset_type</code>, <code>value</code>. Optional: <code>tags</code> (separate tags with |), <code>notes</code>, <code>risk_level</code>. Exact duplicate type/value pairs are skipped.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a href="/inventory-import-template.csv" download className="rounded-lg border border-border px-3 py-2.5 text-xs font-medium text-muted hover:bg-panel-alt hover:text-ink">Download template</a>
+                <button type="submit" disabled={importing || !importFile || projectId === null} className="inline-flex items-center gap-2 rounded-lg bg-neon-green px-3.5 py-2.5 text-xs font-semibold text-void disabled:opacity-50"><FileUp className="h-3.5 w-3.5" />{importing ? "Importing…" : "Import records"}</button>
+              </div>
+            </div>
           </form>
         )}
 

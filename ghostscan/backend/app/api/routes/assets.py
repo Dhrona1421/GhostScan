@@ -1,12 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.routes.projects import _get_owned_project
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_analyst_or_admin
-from app.models.asset import Asset, Domain, Host, Technology
+from app.models.asset import Asset, AssetType, Domain, Host, Technology
 from app.models.user import User
-from app.schemas.asset import AssetCreate, AssetOut, DomainCreate, DomainOut, HostOut
+from app.schemas.asset import AssetCreate, AssetImportOut, AssetOut, DomainCreate, DomainOut, HostOut
+from app.services.audit import log_activity
+from app.services.inventory_import import (
+    MAX_ASSET_IMPORT_BYTES,
+    AssetImportFormatError,
+    AssetImportLimitExceeded,
+    parse_asset_csv,
+)
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["Assets"])
 
@@ -81,6 +88,67 @@ def create_asset(
     db.commit()
     db.refresh(asset)
     return asset
+
+
+@router.post("/assets/import", response_model=AssetImportOut, status_code=status.HTTP_201_CREATED)
+def import_assets_csv(
+    project_id: int,
+    file: UploadFile = File(
+        ...,
+        description="UTF-8 CSV with asset_type,value and optional tags,notes,risk_level columns.",
+    ),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_analyst_or_admin),
+):
+    project = _get_owned_project(db, project_id, current_user, action="edit")
+    try:
+        content = file.file.read(MAX_ASSET_IMPORT_BYTES + 1)
+    finally:
+        file.file.close()
+    try:
+        rows = parse_asset_csv(content)
+    except AssetImportLimitExceeded as exc:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(exc)) from exc
+    except AssetImportFormatError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+    # Skip exact (type, value) matches already present at import start or
+    # earlier in this file, without relying on a case-insensitive URL key.
+    candidate_values: dict[AssetType, set[str]] = {}
+    for row in rows:
+        candidate_values.setdefault(row.asset_type, set()).add(row.value)
+    known_values: set[tuple[AssetType, str]] = set()
+    for asset_type, values in candidate_values.items():
+        existing = (
+            db.query(Asset.value)
+            .filter(
+                Asset.project_id == project.id,
+                Asset.asset_type == asset_type,
+                Asset.value.in_(values),
+            )
+            .all()
+        )
+        known_values.update((asset_type, value) for (value,) in existing)
+
+    created = 0
+    duplicates_skipped = 0
+    for row in rows:
+        key = (row.asset_type, row.value)
+        if key in known_values:
+            duplicates_skipped += 1
+            continue
+        db.add(Asset(project_id=project.id, **row.model_dump()))
+        known_values.add(key)
+        created += 1
+
+    db.commit()
+    log_activity(
+        db,
+        current_user.id,
+        "asset.import",
+        detail=f"project_id={project.id}; created={created}; duplicates_skipped={duplicates_skipped}",
+    )
+    return AssetImportOut(created=created, duplicates_skipped=duplicates_skipped)
 
 
 @router.delete("/assets/{asset_id}", status_code=204)
